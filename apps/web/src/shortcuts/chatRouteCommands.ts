@@ -24,6 +24,7 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
+import { ensureCoordinatorThread, globalOrchestratorEnabled } from "../state/globalOrchestrator";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -180,6 +181,20 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
           return;
         }
         dispatchPreviewAction("toggle-panel");
+      },
+      "orchestrator.toggle": (event) => {
+        const environmentId =
+          readRouteEnvironmentId() ?? appAtomRegistry.get(primaryEnvironmentIdAtom);
+        if (environmentId === null || !globalOrchestratorEnabled(environmentId)) return false;
+        claim(event);
+        if (event.repeat) return;
+        void ensureCoordinatorThread(environmentId).then((threadId) => {
+          if (threadId === null) return;
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId, threadId },
+          });
+        });
       },
       "preview.refresh": previewCommand("refresh"),
       "preview.focusUrl": previewCommand("focus-url"),

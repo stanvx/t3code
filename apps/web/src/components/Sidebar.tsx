@@ -263,6 +263,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { GlobalOrchestratorSidebarRow } from "./orchestrator/GlobalOrchestratorSidebarRow";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -1151,7 +1152,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useQuietThreadShells();
+  // The coordinator has its own row above the list, so the list leaves it out.
+  const threads = useQuietThreadShells().filter((thread) => {
+    const orchestrator = serverConfigs.get(thread.environmentId)?.settings.globalOrchestrator;
+    return orchestrator?.enabled !== true || orchestrator.threadId !== thread.id;
+  });
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3399,6 +3404,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <GlobalOrchestratorSidebarRow routeThreadKey={routeThreadKey} />
           </SidebarGroup>
         }
       >
