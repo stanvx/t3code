@@ -9,6 +9,7 @@ import {
   MessageId,
   type ModelSelection,
   OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpOverviewSnapshotResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadReadResult,
@@ -32,6 +33,8 @@ import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/Cod
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as OverviewSnapshotService from "../orchestration-v2/OverviewSnapshotService.ts";
+import * as Workflows from "../workflows/Workflows.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -88,6 +91,7 @@ const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
 );
 const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
+const decodeOverviewSnapshot = Schema.decodeUnknownEffect(OrchestratorMcpOverviewSnapshotResult);
 
 const codexSelection = {
   instanceId: codexInstanceId,
@@ -289,6 +293,13 @@ describe("orchestrator MCP toolkit", () => {
           ),
         ),
         Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+        Layer.provide(
+          OverviewSnapshotService.layer.pipe(
+            Layer.provide(layerOrchestration),
+            Layer.provide(Workflows.layerDisabled),
+            Layer.provide(ServerSettings.layerTest()),
+          ),
+        ),
         Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       );
 
@@ -360,6 +371,43 @@ describe("orchestrator MCP toolkit", () => {
               Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
               Effect.provideService(McpSchema.McpServerClient, client),
             );
+
+        // Only the coordinator, and only while the feature is on, is offered the overview.
+        const otherThread = yield* invoke(
+          "t3_overview_snapshot",
+          {},
+          {
+            ...invocation,
+            globalOrchestrator: { threadId: ThreadId.make("thread-coordinator") },
+          },
+        ).pipe(Effect.flip);
+        expect(otherThread.message).toContain("not found");
+        const featureOff = yield* invoke("t3_overview_snapshot", {}).pipe(Effect.flip);
+        expect(featureOff.message).toContain("not found");
+        const asCoordinator = { ...invocation, globalOrchestrator: { threadId: parentThreadId } };
+
+        // The overview filters on the server: its counts still cover what the filter left out.
+        const overview = yield* decodeOverviewSnapshot(
+          (yield* invoke("t3_overview_snapshot", {}, asCoordinator)).structuredContent,
+        ).pipe(Effect.orDie);
+        expect(overview.items).toEqual([
+          expect.objectContaining({
+            threadId: parentThreadId,
+            projectId,
+            bucket: "working",
+            reason: "agent_working",
+            pullRequest: null,
+            // The coordinator names threads by the link, as every other thread tool returns it.
+            link: expect.stringContaining(parentThreadId),
+          }),
+        ]);
+        const idleOnly = yield* decodeOverviewSnapshot(
+          (yield* invoke("t3_overview_snapshot", { buckets: ["idle"] }, asCoordinator))
+            .structuredContent,
+        ).pipe(Effect.orDie);
+        expect(idleOnly.items).toEqual([]);
+        expect(idleOnly.counts).toEqual(overview.counts);
+        expect(idleOnly.counts.working).toBe(1);
 
         const delegationStartSequence = yield* orchestrator.getThreadEventSequence(parentThreadId);
         const delegatedCall = yield* invoke("delegate_task", {

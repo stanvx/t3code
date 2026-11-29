@@ -162,6 +162,8 @@ export interface McpInvocationScope {
   readonly runtimeModeCeiling?: RuntimeMode | undefined;
   /** True while Labs → Workflows is on here; `/mcp` reads it per request. Unset is off. */
   readonly workflows?: boolean;
+  /** Set while Labs → Coordinator is on here, with its thread; `/mcp` reads it per request. */
+  readonly globalOrchestrator?: { readonly threadId: ThreadId | null };
   /**
    * The origin this `/mcp` request reached, e.g. a T3 Connect tunnel. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
@@ -244,6 +246,20 @@ export const hiddenWhileFeedbackOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.agentFeedback !== undefined && scope.agentFeedback !== "off";
+};
+
+/**
+ * `McpSchema.EnabledWhen` for the overview: while Global Orchestrator is on, for its coordinator
+ * and for clients outside a thread, so no other agent pays for the tool's text.
+ */
+export const hiddenUnlessCoordinator = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  const coordinator = scope?.globalOrchestrator;
+  return (
+    coordinator !== undefined &&
+    (scope?.thread === undefined || scope.thread.threadId === coordinator.threadId)
+  );
 };
 
 /** `McpSchema.EnabledWhen` for workflow event types: outside clients only, while Workflows is on. */

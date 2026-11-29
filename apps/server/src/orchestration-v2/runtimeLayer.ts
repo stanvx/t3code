@@ -66,6 +66,8 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
+import * as GlobalOrchestratorService from "./GlobalOrchestratorService.ts";
+import * as OverviewSnapshotService from "./OverviewSnapshotService.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 
@@ -460,6 +462,24 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   layerProviderContinuationWorkerProvided,
+  // Nudges follow the overview, so the coordinator service shares its one follower.
+  GlobalOrchestratorService.layer.pipe(
+    Layer.provideMerge(
+      OverviewSnapshotService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(layerOrchestratorProvided, layerEventSink, layerWorkflowsProvided),
+        ),
+      ),
+    ),
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStore.layer,
+        layerThreadManagementProvided,
+        layerThreadLaunchProvided,
+        layerManagedProjectFoldersProvided,
+      ),
+    ),
+  ),
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),

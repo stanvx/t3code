@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
+import * as OverviewSnapshotService from "../../../orchestration-v2/OverviewSnapshotService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -156,6 +157,27 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.listThreads(scope, input);
+    }),
+  ),
+  t3_overview_snapshot: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const overview = yield* OverviewSnapshotService.OverviewSnapshotService;
+      const snapshot = yield* overview
+        .getSnapshot(input)
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
+      return {
+        ...snapshot,
+        items: snapshot.items.map((item) => ({
+          ...item,
+          link: McpInvocationContext.threadLinkFor(scope, item.threadId, item.title),
+        })),
+      };
     }),
   ),
   t3_thread_read: McpToolAccess.reads((input) =>

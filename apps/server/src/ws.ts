@@ -45,6 +45,7 @@ import {
   ProviderDriverKind,
   type ScheduledTaskListResult,
   WorkflowRequestError,
+  GlobalOrchestratorError,
   AuthSessionId,
   ClientConnectionMethod,
   ClientDeviceType,
@@ -142,6 +143,8 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
+import * as GlobalOrchestratorService from "./orchestration-v2/GlobalOrchestratorService.ts";
+import * as OverviewSnapshotService from "./orchestration-v2/OverviewSnapshotService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
@@ -1517,6 +1520,8 @@ export const layerWsRpc = (
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const overviewSnapshots = yield* OverviewSnapshotService.OverviewSnapshotService;
+      const globalOrchestrator = yield* GlobalOrchestratorService.GlobalOrchestratorService;
       // The service's messages are built from its own attributes, so they are safe to send.
       const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
         new WorkflowRequestError({ message: error.message });
@@ -2450,6 +2455,27 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsSaveDefinition]: (input) =>
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
+        // A failed overview read is a storage defect; the contract carries no error for it.
+        [WS_METHODS.globalOrchestratorSubscribe]: (_input) =>
+          overviewSnapshots.subscribe.pipe(Stream.orDie),
+        [WS_METHODS.globalOrchestratorGetIdleItems]: (_input) =>
+          overviewSnapshots.getIdleItems.pipe(
+            Effect.map((items) => ({ items })),
+            Effect.orDie,
+          ),
+        [WS_METHODS.globalOrchestratorEnsureThread]: (_input) =>
+          globalOrchestrator
+            .ensureThread()
+            .pipe(
+              Effect.mapError((cause) => new GlobalOrchestratorError({ message: cause.message })),
+            ),
+        [WS_METHODS.globalOrchestratorRecreateThread]: (_input) =>
+          globalOrchestrator
+            .recreateThread()
+            .pipe(
+              Effect.mapError((cause) => new GlobalOrchestratorError({ message: cause.message })),
+            ),
+        [WS_METHODS.globalOrchestratorSetConfig]: (input) => globalOrchestrator.setConfig(input),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
