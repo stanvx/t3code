@@ -75,6 +75,7 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -7677,8 +7678,144 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         after.messages
           .filter((message) => message.id === wakeMessageId)
           .map((message) => message.notification?.summary),
-        [finalNotice ? "#7: closed, stopped watching" : "#7: checks failed"],
+        [
+          finalNotice
+            ? "#7: closed, stopped watching"
+            : mode === "comment limit"
+              ? // The notice that ended the watch joins the wake still queued.
+                "#7: checks failed; #7: new comments, stopped watching"
+              : "#7: checks failed",
+        ],
       );
+    }),
+  );
+
+  it.effect("coalesces undelivered pull-request wakes so a user message waits behind one", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const { threadId, key, watch } = yield* createWatchedThread("coalesced");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}-active`),
+        threadId,
+        messageId: MessageId.make(`${threadId}-active`),
+        text: "Active work",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const updates = 20;
+      const beforeWakes = yield* orchestrator.getThreadEventSequence(threadId);
+      for (let index = 0; index < updates; index++) {
+        const last = index === updates - 1;
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request-watch.sync",
+          commandId: CommandId.make(`${threadId}-wake-${index}`),
+          threadId,
+          ...key,
+          startedAt: watch.startedAt,
+          watch: { ...watch, headSha: "abc123" },
+          wake: {
+            messageId: MessageId.make(`${threadId}-wake-${index}`),
+            text: last ? "Checks failed after passing" : `Update ${index}`,
+            notification: {
+              source: { kind: "monitor" },
+              outcome: last ? "failed" : "completed",
+              summary: last ? "#7: checks failed" : "#7: checks passed",
+            },
+          },
+        });
+      }
+      // The first update queues a wake; each later one only records its watch and rewrites that
+      // wake in place, so nothing refers to a message or run the later commands never made.
+      const afterWakes = yield* orchestrator.getThreadEventSequence(threadId);
+      const wakeEvents = yield* eventSink.stream({ threadId, afterSequence: beforeWakes }).pipe(
+        Stream.takeUntil((stored) => stored.sequence >= afterWakes),
+        Stream.runCollect,
+      );
+      const typesOf = (index: number) =>
+        Array.from(wakeEvents)
+          .filter((stored) => stored.commandId === CommandId.make(`${threadId}-wake-${index}`))
+          .map((stored) => stored.event.type);
+      const firstWakeId = MessageId.make(`${threadId}-wake-0`);
+      assert.include(typesOf(0), "run.created");
+      for (let index = 1; index < updates; index++) {
+        const types = typesOf(index);
+        assert.deepEqual(
+          types.filter((type) => type.startsWith("message.") || type.startsWith("run.")),
+          ["message.updated"],
+        );
+        assert.equal(types.at(-1), "message.updated");
+      }
+      // Every later update rewrites the first wake, never a message of its own.
+      assert.deepEqual(
+        Array.from(wakeEvents).flatMap((stored) =>
+          stored.event.type === "message.updated" &&
+          stored.commandId !== CommandId.make(`${threadId}-wake-0`)
+            ? [stored.event.payload.id]
+            : [],
+        ),
+        Array.from({ length: updates - 1 }, () => firstWakeId),
+      );
+      const userMessageId = MessageId.make(`${threadId}-user`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}-user`),
+        threadId,
+        messageId: userMessageId,
+        text: "User follow-up",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const order = queuedRunsInDeliveryOrder(before);
+      assert.equal(
+        order.findIndex((run) => run.userMessageId === userMessageId),
+        1,
+      );
+      const wakeRun = order[0]!;
+      const activeRun = before.runs.find((run) => run.status === "starting");
+      assert.isDefined(activeRun);
+
+      const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const completedAt = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}-completed`),
+            type: "run.updated",
+            threadId,
+            runId: activeRun.id,
+            ...(activeRun.rootNodeId === null ? {} : { nodeId: activeRun.rootNodeId }),
+            providerInstanceId: activeRun.providerInstanceId,
+            occurredAt: completedAt,
+            payload: { ...activeRun, status: "completed", completedAt },
+          },
+        ],
+      });
+      yield* eventSink.stream({ threadId, afterSequence }).pipe(
+        Stream.filter(
+          (stored) =>
+            stored.event.type === "run.updated" && stored.event.payload.status === "starting",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.runs.find((run) => run.id === wakeRun.id)?.status, "starting");
+      const delivered = after.messages.find((message) => message.id === wakeRun.userMessageId);
+      // Every update reaches the agent, and the failure that followed the passes is the latest.
+      for (let index = 0; index < updates - 1; index++) {
+        assert.include(delivered?.text ?? "", `Update ${index}`);
+      }
+      assert.isTrue(delivered?.text.endsWith("Checks failed after passing"));
+      assert.equal(delivered?.notification?.outcome, "failed");
     }),
   );
 
