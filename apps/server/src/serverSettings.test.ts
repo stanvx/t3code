@@ -19,6 +19,7 @@ import {
   UsageLimitSourceId,
   type SettingsSecretValue,
   type SimlockDeviceHostConfig,
+  ThreadId,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
@@ -229,6 +230,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const migrated = yield* service.updateSettings({ migrateModelPreferences: patch });
         assert.deepEqual(migrated.favorites, []);
         assert.deepEqual(migrated.providerModelPreferences, {});
+      }),
+    ).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("persists and broadcasts the global orchestrator config", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const threadId = ThreadId.make("thread-coordinator");
+        const changes = yield* service.subscribeChanges;
+        yield* service.updateGlobalOrchestrator((current) => ({
+          ...current,
+          enabled: true,
+          threadId,
+        }));
+        const received = Option.getOrThrow(yield* Stream.runHead(changes));
+        assert.deepEqual(received.globalOrchestrator, {
+          enabled: true,
+          threadId,
+          projectId: null,
+          modelSelection: null,
+          runtimeMode: "approval-required",
+          instructions: "",
+          nudges: false,
+        });
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.deepEqual(saved.globalOrchestrator, received.globalOrchestrator);
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );

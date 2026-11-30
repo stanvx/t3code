@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { GlobalOrchestratorConfig } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { T, useMessages } from "gt-react";
 import {
   getClientSettings,
@@ -14,19 +17,35 @@ import {
   setThreadDetailsItem,
   THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { globalOrchestratorEnvironment } from "../../state/globalOrchestrator";
+
+const NO_CONFIG = Atom.make<GlobalOrchestratorConfig | null>(null);
+
+/** The items this client can show: Coordinator only while Labs → Coordinator is on. */
+export function useOfferedThreadDetailsItems() {
+  const environmentId = usePrimaryEnvironmentId();
+  const config = useAtomValue(
+    environmentId === null ? NO_CONFIG : globalOrchestratorEnvironment.configAtom(environmentId),
+  );
+  return config?.enabled === true
+    ? THREAD_DETAILS_ITEMS
+    : THREAD_DETAILS_ITEMS.filter((item) => item.id !== "coordinator");
+}
 
 /** Menu body that shows and hides thread details items. The card's context menu and Settings share it. */
 export function ThreadDetailsItemsMenuItems() {
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const m = useMessages();
+  const items = useOfferedThreadDetailsItems();
   return (
     <>
       <MenuGroup>
         <MenuGroupLabel>
           <T>Show in thread details</T>
         </MenuGroupLabel>
-        {THREAD_DETAILS_ITEMS.map((item) => (
+        {items.map((item) => (
           <MenuCheckboxItem
             key={item.id}
             checked={visibility[item.id]}

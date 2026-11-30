@@ -1250,6 +1250,55 @@ function withoutSection({ section: _, ...stamp }: MonitorPullRequestStamp) {
   return stamp;
 }
 
+/** A wake's stamps, each carrying its own news as a combined wake stores it. */
+function sectionedPullRequestStamps(
+  message: Pick<OrchestrationV2ConversationMessage, "text" | "notification">,
+): ReadonlyArray<MonitorPullRequestStamp> | undefined {
+  const stamps = monitorPullRequestStamps(message.notification?.source);
+  if (stamps.length === 1 && message.notification !== undefined) {
+    const { outcome, summary } = message.notification;
+    return [{ ...stamps[0]!, section: { text: message.text, outcome, summary } }];
+  }
+  return stamps.length > 1 && stamps.every((stamp) => stamp.section !== undefined)
+    ? stamps
+    : undefined;
+}
+
+/**
+ * The queued wake with a newer wake's news added after its own, or undefined when either cannot
+ * be split by pull request. A stamp per update keeps each one outdated on its own terms.
+ */
+function coalescedPullRequestWatchWake(
+  queued: OrchestrationV2ConversationMessage,
+  incoming: Pick<OrchestrationV2ConversationMessage, "text" | "notification">,
+): OrchestrationV2ConversationMessage | undefined {
+  const before = sectionedPullRequestStamps(queued);
+  const added = sectionedPullRequestStamps(incoming);
+  if (before === undefined || added === undefined) return undefined;
+  const [first, ...rest] = [...before, ...added] as [
+    MonitorPullRequestStamp,
+    ...Array<MonitorPullRequestStamp>,
+  ];
+  const wake = combinePullRequestWatchWakes(
+    [first, ...rest].map(({ section }) => ({
+      text: section!.text,
+      notification: {
+        source: { kind: "monitor" },
+        outcome: section!.outcome,
+        summary: section!.summary,
+      },
+    })) as [PullRequestWatchWake, ...Array<PullRequestWatchWake>],
+  );
+  return {
+    ...queued,
+    text: wake.text,
+    notification: {
+      ...wake.notification,
+      source: { kind: "monitor", pullRequest: first, otherPullRequests: rest },
+    },
+  };
+}
+
 function queuedRunCancellationEvents(
   projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">,
   run: OrchestrationV2Run,
@@ -4409,6 +4458,68 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? { section: sections[index] }
           : {}),
       }));
+      const notification: OrchestrationV2Notification = {
+        ...wakeMessage.notification,
+        source:
+          wake.notification.source.kind === "monitor"
+            ? {
+                kind: "monitor",
+                pullRequest: stamps[0]!,
+                ...(stamps.length > 1 ? { otherPullRequests: stamps.slice(1) } : {}),
+              }
+            : wake.notification.source,
+      };
+      // News that would queue joins the wake already waiting, so the queue holds one wake, not
+      // one per update, and it starts with every update since the agent last heard.
+      const projection = yield* getProjectionWithPendingEvents(command.threadId, events, {
+        keepRunIds: [],
+        keepMessageId: wakeMessage.messageId,
+      });
+      const queuedWake = projection.runs.some(isActiveRun)
+        ? queuedRunsInDeliveryOrder(projection)
+            .map((run) => ({
+              run,
+              message: projection.messages.find((message) => message.id === run.userMessageId),
+            }))
+            .find(
+              ({ message }) => monitorPullRequestStamps(message?.notification?.source).length > 0,
+            )
+        : undefined;
+      const coalesced =
+        queuedWake?.message === undefined
+          ? undefined
+          : coalescedPullRequestWatchWake(queuedWake.message, {
+              text: wakeMessage.text,
+              notification,
+            });
+      if (queuedWake !== undefined && coalesced !== undefined) {
+        const { run } = queuedWake;
+        // News a newer read outdated leaves now rather than when the wake starts.
+        const current =
+          currentPullRequestWatchWake(
+            {
+              thread: projection.thread,
+              messages: projection.messages.map((message) =>
+                message.id === coalesced.id ? coalesced : message,
+              ),
+            },
+            run,
+          ) ?? coalesced;
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "message.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: { ...current, updatedAt: now },
+        });
+        return;
+      }
       yield* dispatchMessage(
         {
           type: "message.dispatch",
@@ -4416,17 +4527,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           messageId: wakeMessage.messageId,
           text: wakeMessage.text,
-          notification: {
-            ...wakeMessage.notification,
-            source:
-              wake.notification.source.kind === "monitor"
-                ? {
-                    kind: "monitor",
-                    pullRequest: stamps[0]!,
-                    ...(stamps.length > 1 ? { otherPullRequests: stamps.slice(1) } : {}),
-                  }
-                : wake.notification.source,
-          },
+          notification,
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
           createdBy: "agent",

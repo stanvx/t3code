@@ -597,6 +597,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
   },
   {
+    id: "global-orchestrator-beta",
+    title: msg("Coordinator"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [
+      msg("beta orchestrator coordinator briefing decisions waiting review every thread"),
+    ],
+  },
+  {
     id: "prompt-suggestions-beta",
     title: msg("Suggest next prompt"),
     to: "/settings/labs",

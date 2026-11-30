@@ -6,6 +6,14 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import {
+  createPendingAttachmentId,
+  parseAttachmentFileExtension,
+  resolveAttachmentPath,
+} from "../../../attachmentStore.ts";
+import * as ServerConfig from "../../../config.ts";
 import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as Upload from "../../../assets/AttachmentUpload.ts";
@@ -35,6 +43,30 @@ export function resolveAttachmentReferences(
       : Effect.succeed(canonical);
   });
 }
+
+/**
+ * Copies one of the caller's own attachments to a new pending upload, so the send claims a file
+ * of its own: each thread owns its files, and deleting one thread never breaks the other.
+ */
+const copyAsPendingUpload = Effect.fn("mcp.copyAsPendingUpload")(function* (
+  attachment: ChatAttachment,
+) {
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const from = resolveAttachmentPath({ attachmentsDir, attachment });
+  if (from === null) return yield* unavailable();
+  const extension = path.extname(from);
+  const id = createPendingAttachmentId(extension.slice(1));
+  const suffix = parseAttachmentFileExtension(id);
+  const to = path.join(attachmentsDir, suffix ? `${id}.${suffix}` : `${id}${extension}`);
+  yield* fileSystem.copyFile(from, to).pipe(Effect.mapError(unavailable));
+  // A document carries its extracted text beside it.
+  if (yield* fileSystem.exists(`${from}.txt`).pipe(Effect.orElseSucceed(() => false))) {
+    yield* fileSystem.copyFile(`${from}.txt`, `${to}.txt`).pipe(Effect.mapError(unavailable));
+  }
+  return { ...attachment, id } as ChatAttachment;
+});
 
 /** The 24-hour sweep starts at upload completion, possibly one upload-URL lifetime after issue. */
 const UPLOAD_OWNER_TTL_MS = 24 * 60 * 60 * 1000 + ATTACHMENT_UPLOAD_URL_TTL_MS;
@@ -95,10 +127,29 @@ export const layer = McpToolAccess.toLayer(
                 code: "invalid_request",
                 message: "Unarchive the target thread before sending attachments.",
               });
-            const attachments = yield* resolveAttachmentReferences(
-              input.attachments,
-              projection.messages.flatMap((message) => message.attachments),
-            );
+            const stored = projection.messages.flatMap((message) => message.attachments);
+            const storedIds = new Set(stored.map((attachment) => attachment.id));
+            // The caller may pass on what it was sent, such as images the user gave a coordinator.
+            const callerAttachments =
+              caller === undefined ||
+              caller.id === projection.thread.id ||
+              input.attachments.every(
+                (attachment) =>
+                  storedIds.has(attachment.id) || Claims.attachmentIsPendingUpload(attachment),
+              )
+                ? new Map<string, ChatAttachment>()
+                : new Map(
+                    (yield* readThread(caller.id, ["messages"])).projection.messages
+                      .flatMap((message) => message.attachments)
+                      .map((attachment) => [attachment.id, attachment] as const),
+                  );
+            const requested = yield* Effect.forEach(input.attachments, (attachment) => {
+              const own = storedIds.has(attachment.id)
+                ? undefined
+                : callerAttachments.get(attachment.id);
+              return own === undefined ? Effect.succeed(attachment) : copyAsPendingUpload(own);
+            });
+            const attachments = yield* resolveAttachmentReferences(requested, stored);
             const commandId = yield* newCommandId();
             const messageId = MessageId.make(commandId);
             const result = yield* ThreadMessageIntake.sendToThread({

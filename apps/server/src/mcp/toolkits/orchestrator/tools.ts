@@ -19,6 +19,8 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
   OrchestratorMcpListScheduledTasksResult,
+  OrchestratorMcpOverviewSnapshotInput,
+  OrchestratorMcpOverviewSnapshotResult,
   OrchestratorMcpSaveScheduledTaskInput,
   OrchestratorMcpScheduleTaskResult,
   OrchestratorMcpTaskCancelInput,
@@ -42,6 +44,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import * as OverviewSnapshotService from "../../../orchestration-v2/OverviewSnapshotService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -66,6 +69,10 @@ const linkingDependencies = [
 ];
 /** A send there may record a follow-up to a remote task. */
 const sendDependencies = [...dependencies, RemoteDelegation.RemoteDelegation];
+const overviewDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  OverviewSnapshotService.OverviewSnapshotService,
+];
 const threadMetadataDependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
@@ -249,6 +256,21 @@ const ThreadListTool = Tool.make("t3_thread_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const OverviewSnapshotTool = Tool.make("t3_overview_snapshot", {
+  description:
+    "Every thread's status now: waiting_on_you, ready_for_review, working, landing, and idle with `includeIdle`. Each item has a reason and its PR; counts cover all threads. For a status question, call this before reading threads; chat history goes stale.",
+  parameters: OrchestratorMcpOverviewSnapshotInput,
+  success: OrchestratorMcpOverviewSnapshotResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: overviewDependencies,
+})
+  .annotate(Tool.Title, "Overview of T3 threads")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenUnlessCoordinator);
+
 const ThreadReadTool = Tool.make("t3_thread_read", {
   description:
     "Read any thread by id. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim.",
@@ -375,6 +397,7 @@ export const OrchestratorToolkit = Toolkit.make(
   RequestSecretTool,
   CreateThreadsTool,
   ThreadListTool,
+  OverviewSnapshotTool,
   ThreadReadTool,
   ThreadUpdateTool,
   ThreadSendTool,

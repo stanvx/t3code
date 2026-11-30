@@ -2,22 +2,43 @@ import { msg } from "gt-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
+import { useAtomValue } from "@effect/atom-react";
 import {
   AgentFeedbackMode,
+  DEFAULT_GLOBAL_ORCHESTRATOR_CONFIG,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
+  type EnvironmentId,
+  type GlobalOrchestratorSetConfigInput,
+  type ModelSelection,
+  type ProjectId,
+  type RuntimeMode,
 } from "@t3tools/contracts";
+import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { providerInstanceEntriesFor } from "~/providerInstances";
+import { useProjects } from "~/state/entities";
+import { globalOrchestratorEnvironment } from "~/state/globalOrchestrator";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
+import { Textarea } from "../ui/textarea";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
+import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
 import {
+  SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
@@ -44,6 +65,7 @@ export function LabsSettingsPanel() {
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
+        <GlobalOrchestratorRow />
         <PromptSuggestionsRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
@@ -286,6 +308,324 @@ export function WorkflowSkippedRunsRow() {
         </div>
       }
     />
+  );
+}
+
+/** One coordinator per machine, so the row sets up the machine the scope shows first. */
+function GlobalOrchestratorRow() {
+  const { scope, environment, connectedEnvironments } = useSettingsScope();
+  if (scope.kind === "project" || scope.kind === "checkout" || environment === null) return null;
+  return (
+    <GlobalOrchestratorSettings
+      environmentId={environment.environmentId}
+      machineLabel={connectedEnvironments.length > 1 ? environment.label : null}
+    />
+  );
+}
+
+function GlobalOrchestratorSettings({
+  environmentId,
+  machineLabel,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly machineLabel: string | null;
+}) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const config =
+    useAtomValue(globalOrchestratorEnvironment.configAtom(environmentId)) ??
+    DEFAULT_GLOBAL_ORCHESTRATOR_CONFIG;
+  const canConfigure = useAtomValue(
+    globalOrchestratorEnvironment.setConfig.permissionAtom(environmentId),
+  );
+  const setConfig = useAtomCommand(globalOrchestratorEnvironment.setConfig);
+  const save = (input: GlobalOrchestratorSetConfigInput) => setConfig({ environmentId, input });
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("global-orchestrator-beta")}
+      description={
+        <>
+          {gt(
+            "Show what needs your decision in the sessions bar, with a briefing of every open thread and a coordinator thread you can ask about them.",
+          )}
+          {machineLabel === null
+            ? null
+            : ` ${gt("Set up on {machine}.", { machine: machineLabel })}`}
+        </>
+      }
+      control={
+        <Switch
+          checked={config.enabled}
+          disabled={!canConfigure}
+          onCheckedChange={(checked) => {
+            void save({ enabled: Boolean(checked) });
+          }}
+          aria-label={gt("Coordinator")}
+        />
+      }
+    >
+      {config.enabled ? (
+        <div className="mt-2 mb-2 flex flex-col gap-2 border-l-2 border-border/60 ps-3">
+          <GlobalOrchestratorProjectPicker
+            environmentId={environmentId}
+            projectId={config.projectId}
+            disabled={!canConfigure}
+            onChange={(projectId) => void save({ projectId })}
+          />
+          <GlobalOrchestratorModelPicker
+            environmentId={environmentId}
+            modelSelection={config.modelSelection}
+            disabled={!canConfigure}
+            onChange={(modelSelection) => void save({ modelSelection })}
+          />
+          <GlobalOrchestratorPermissionPicker
+            runtimeMode={config.runtimeMode}
+            disabled={!canConfigure}
+            onChange={(runtimeMode) => void save({ runtimeMode })}
+          />
+          <GlobalOrchestratorInstructions
+            key={config.instructions}
+            instructions={config.instructions}
+            disabled={!canConfigure}
+            onChange={(instructions) => void save({ instructions })}
+          />
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex flex-col">
+              <span className="text-sm">
+                <T>Wake the coordinator when a thread needs you</T>
+              </span>
+              <span className="text-muted-foreground text-xs">
+                <T>Each wake is a paid turn. Wakes that arrive while one waits join it.</T>
+              </span>
+            </span>
+            <Switch
+              checked={config.nudges}
+              disabled={!canConfigure}
+              onCheckedChange={(checked) => void save({ nudges: Boolean(checked) })}
+              aria-label={gt("Wake the coordinator when a thread needs you")}
+            />
+          </div>
+          <RecreateCoordinatorButton
+            environmentId={environmentId}
+            exists={config.threadId !== null}
+            disabled={!canConfigure}
+          />
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function GlobalOrchestratorProjectPicker(props: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId | null;
+  readonly disabled: boolean;
+  readonly onChange: (projectId: ProjectId | null) => void;
+}) {
+  const gt = useGT();
+  const projects = useProjects().filter(
+    (project) =>
+      project.environmentId === props.environmentId &&
+      !project.isScratch &&
+      (project.archivedAt == null || project.id === props.projectId),
+  );
+  const titleOf = (projectId: ProjectId | null) =>
+    projectId === null
+      ? gt("No project")
+      : (projects.find((project) => project.id === projectId)?.title ?? projectId);
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm">
+        <T>Coordinator project</T>
+      </span>
+      <Select
+        value={props.projectId}
+        disabled={props.disabled}
+        onValueChange={(projectId: ProjectId | null) => {
+          if (projectId !== props.projectId) props.onChange(projectId);
+        }}
+      >
+        <SelectTrigger size="sm" className="w-full sm:w-48" aria-label={gt("Coordinator project")}>
+          <SelectValue>{(projectId: ProjectId | null) => titleOf(projectId)}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup align="end" alignItemWithTrigger={false}>
+          <SelectItem hideIndicator value={null}>
+            {gt("No project")}
+          </SelectItem>
+          {projects.map((project) => (
+            <SelectItem key={project.id} hideIndicator value={project.id} label={project.title}>
+              <span className="block truncate">{project.title}</span>
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
+  );
+}
+
+function GlobalOrchestratorPermissionPicker(props: {
+  readonly runtimeMode: RuntimeMode;
+  readonly disabled: boolean;
+  readonly onChange: (runtimeMode: RuntimeMode) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm">
+        <T>Coordinator permissions</T>
+      </span>
+      <Select
+        value={props.runtimeMode}
+        disabled={props.disabled}
+        onValueChange={(value: RuntimeMode | null) => {
+          if (value !== null && value !== props.runtimeMode) props.onChange(value);
+        }}
+      >
+        <SelectTrigger
+          size="sm"
+          className="w-full sm:w-48"
+          aria-label={gt("Coordinator permissions")}
+        >
+          <SelectValue>{(value: RuntimeMode) => m(runtimeModeConfig[value].label)}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup align="end" alignItemWithTrigger={false}>
+          {runtimeModeOptions.map((mode) => (
+            <SelectItem
+              key={mode}
+              hideIndicator
+              value={mode}
+              label={m(runtimeModeConfig[mode].label)}
+            >
+              {m(runtimeModeConfig[mode].label)}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
+  );
+}
+
+/** Saved when the field loses focus, as thread title instructions are. */
+function GlobalOrchestratorInstructions(props: {
+  readonly instructions: string;
+  readonly disabled: boolean;
+  readonly onChange: (instructions: string) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="flex flex-col">
+        <span className="text-sm">
+          <T>Coordinator instructions</T>
+        </span>
+        <span className="text-muted-foreground text-xs">
+          <T>Added to T3's coordinator brief when a new one starts.</T>
+        </span>
+      </span>
+      <Textarea
+        aria-label={gt("Coordinator instructions")}
+        rows={4}
+        defaultValue={props.instructions}
+        placeholder={gt("Read ~/AGENTS.md for the repo map. Keep replies short.")}
+        disabled={props.disabled}
+        onBlur={(event) => {
+          const next = event.target.value.trim();
+          if (next !== props.instructions) props.onChange(next);
+        }}
+      />
+    </div>
+  );
+}
+
+/** Project, model, permissions and instructions apply when a coordinator starts; this starts a new one. */
+function RecreateCoordinatorButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly exists: boolean;
+  readonly disabled: boolean;
+}) {
+  const recreate = useAtomCommand(globalOrchestratorEnvironment.recreateThread);
+  const [pending, setPending] = useState(false);
+  if (!props.exists) return null;
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-muted-foreground text-xs">
+        <T>
+          Changes here apply to the next coordinator. The current one settles once it finishes;
+          nothing is deleted.
+        </T>
+      </span>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={props.disabled || pending}
+        onClick={async () => {
+          setPending(true);
+          await recreate({ environmentId: props.environmentId, input: {} });
+          setPending(false);
+        }}
+      >
+        <T>Recreate coordinator</T>
+      </Button>
+    </div>
+  );
+}
+
+function GlobalOrchestratorModelPicker(props: {
+  readonly environmentId: EnvironmentId;
+  readonly modelSelection: ModelSelection | null;
+  readonly disabled: boolean;
+  readonly onChange: (modelSelection: ModelSelection | null) => void;
+}) {
+  const gt = useGT();
+  const settings = useEnvironmentSettings(props.environmentId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ??
+    EMPTY_SERVER_PROVIDERS;
+  const instanceEntries = providerInstanceEntriesFor(providers, settings, null);
+  const shown = props.modelSelection ?? scheduledTaskDefaultModel(settings, null, instanceEntries);
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm">
+        <T>Coordinator model</T>
+      </span>
+      <div className="flex items-center gap-1">
+        {props.modelSelection === null ? null : (
+          <SettingResetButton
+            ariaLabel={gt("Use the default model for the coordinator")}
+            onClick={() => props.onChange(null)}
+          />
+        )}
+        {shown === null ? (
+          <span className="text-muted-foreground text-sm">
+            <T>No agent is available.</T>
+          </span>
+        ) : (
+          <ProviderModelPicker
+            environmentId={props.environmentId}
+            activeInstanceId={shown.instanceId}
+            model={shown.model}
+            lockedProvider={null}
+            instanceEntries={instanceEntries}
+            modelOptionsByInstance={getCustomModelOptionsByInstance(
+              settings,
+              providers,
+              shown.instanceId,
+              shown.model,
+            )}
+            isComposerOwned={false}
+            disabled={props.disabled}
+            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+            triggerAriaLabel={gt("Coordinator model")}
+            onInstanceModelChange={(instanceId, model) => {
+              if (instanceId === shown.instanceId && model === shown.model) return;
+              props.onChange(createModelSelection(instanceId, model));
+            }}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
