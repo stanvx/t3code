@@ -50866,6 +50866,79 @@ export const ServerRequest__CommandExecutionApprovalDecision = Schema.Union(
   { mode: "oneOf" },
 );
 
+export type ThreadRealtimeAppendAudioParams = {
+  readonly threadId: string;
+  readonly audio: {
+    readonly data: string;
+    readonly sampleRate: number;
+    readonly numChannels: number;
+    readonly samplesPerChannel: number | null;
+    readonly itemId: string | null;
+  };
+};
+export const ThreadRealtimeAppendAudioParams = Schema.Struct({
+  threadId: Schema.String,
+  audio: Schema.Struct({
+    data: Schema.String,
+    sampleRate: Schema.Int,
+    numChannels: Schema.Int,
+    samplesPerChannel: Schema.Union([Schema.Int, Schema.Null]),
+    itemId: Schema.Union([Schema.String, Schema.Null]),
+  }),
+}).annotate({ title: "ThreadRealtimeAppendAudioParams" });
+
+export type ThreadRealtimeAppendAudioResponse = { readonly [x: string]: Schema.Json };
+export const ThreadRealtimeAppendAudioResponse = Schema.Record(
+  Schema.String,
+  Schema.Json.annotate({ expected: "JSON value" }),
+).annotate({ title: "ThreadRealtimeAppendAudioResponse" });
+
+export type ThreadRealtimeAppendSpeechParams = { readonly threadId: string; readonly text: string };
+export const ThreadRealtimeAppendSpeechParams = Schema.Struct({
+  threadId: Schema.String,
+  text: Schema.String,
+}).annotate({ title: "ThreadRealtimeAppendSpeechParams" });
+
+export type ThreadRealtimeAppendSpeechResponse = { readonly [x: string]: Schema.Json };
+export const ThreadRealtimeAppendSpeechResponse = Schema.Record(
+  Schema.String,
+  Schema.Json.annotate({ expected: "JSON value" }),
+).annotate({ title: "ThreadRealtimeAppendSpeechResponse" });
+
+export type ThreadRealtimeStartParams = {
+  readonly threadId: string;
+  readonly outputModality: "text" | "audio";
+  readonly clientManagedHandoffs?: boolean;
+  readonly includeStartupContext?: boolean;
+  readonly prompt?: string;
+  readonly transport?: { readonly type: "websocket" };
+};
+export const ThreadRealtimeStartParams = Schema.Struct({
+  threadId: Schema.String,
+  outputModality: Schema.Literals(["text", "audio"]),
+  clientManagedHandoffs: Schema.optionalKey(Schema.Boolean),
+  includeStartupContext: Schema.optionalKey(Schema.Boolean),
+  prompt: Schema.optionalKey(Schema.String),
+  transport: Schema.optionalKey(Schema.Struct({ type: Schema.Literal("websocket") })),
+}).annotate({ title: "ThreadRealtimeStartParams" });
+
+export type ThreadRealtimeStartResponse = { readonly [x: string]: Schema.Json };
+export const ThreadRealtimeStartResponse = Schema.Record(
+  Schema.String,
+  Schema.Json.annotate({ expected: "JSON value" }),
+).annotate({ title: "ThreadRealtimeStartResponse" });
+
+export type ThreadRealtimeStopParams = { readonly threadId: string };
+export const ThreadRealtimeStopParams = Schema.Struct({ threadId: Schema.String }).annotate({
+  title: "ThreadRealtimeStopParams",
+});
+
+export type ThreadRealtimeStopResponse = { readonly [x: string]: Schema.Json };
+export const ThreadRealtimeStopResponse = Schema.Record(
+  Schema.String,
+  Schema.Json.annotate({ expected: "JSON value" }),
+).annotate({ title: "ThreadRealtimeStopResponse" });
+
 export type ThreadSettingsUpdateParams = {
   readonly threadId: string;
   readonly serviceTier?: string | null;

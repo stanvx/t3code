@@ -69,9 +69,72 @@ class GeneratorError extends Schema.TaggedError<GeneratorError>()("GeneratorErro
 // Codex leaves experimental requests out of its published schema.
 const ManualClientRequests: ReadonlyArray<MethodEntry> = [
   { method: "thread/settings/update", paramsType: "ThreadSettingsUpdateParams" },
+  { method: "thread/realtime/start", paramsType: "ThreadRealtimeStartParams" },
+  { method: "thread/realtime/appendAudio", paramsType: "ThreadRealtimeAppendAudioParams" },
+  { method: "thread/realtime/appendSpeech", paramsType: "ThreadRealtimeAppendSpeechParams" },
+  { method: "thread/realtime/stop", paramsType: "ThreadRealtimeStopParams" },
 ];
 
+const emptyResponse = (title: string): Schema.Json => ({ type: "object", title });
+
+// Only the realtime fields T3 Code sends; see `codex app-server generate-ts --experimental`.
+const RealtimeSchemas: Record<string, Schema.Json> = {
+  ThreadRealtimeStartParams: {
+    type: "object",
+    title: "ThreadRealtimeStartParams",
+    properties: {
+      threadId: { type: "string" },
+      outputModality: { type: "string", enum: ["text", "audio"] },
+      clientManagedHandoffs: { type: "boolean" },
+      includeStartupContext: { type: "boolean" },
+      prompt: { type: "string" },
+      transport: {
+        type: "object",
+        properties: { type: { type: "string", enum: ["websocket"] } },
+        required: ["type"],
+      },
+    },
+    required: ["threadId", "outputModality"],
+  },
+  ThreadRealtimeAppendAudioParams: {
+    type: "object",
+    title: "ThreadRealtimeAppendAudioParams",
+    properties: {
+      threadId: { type: "string" },
+      audio: {
+        type: "object",
+        properties: {
+          data: { type: "string" },
+          sampleRate: { type: "integer" },
+          numChannels: { type: "integer" },
+          samplesPerChannel: { anyOf: [{ type: "integer" }, { type: "null" }] },
+          itemId: { anyOf: [{ type: "string" }, { type: "null" }] },
+        },
+        required: ["data", "sampleRate", "numChannels", "samplesPerChannel", "itemId"],
+      },
+    },
+    required: ["threadId", "audio"],
+  },
+  ThreadRealtimeAppendSpeechParams: {
+    type: "object",
+    title: "ThreadRealtimeAppendSpeechParams",
+    properties: { threadId: { type: "string" }, text: { type: "string" } },
+    required: ["threadId", "text"],
+  },
+  ThreadRealtimeStopParams: {
+    type: "object",
+    title: "ThreadRealtimeStopParams",
+    properties: { threadId: { type: "string" } },
+    required: ["threadId"],
+  },
+  ThreadRealtimeStartResponse: emptyResponse("ThreadRealtimeStartResponse"),
+  ThreadRealtimeAppendAudioResponse: emptyResponse("ThreadRealtimeAppendAudioResponse"),
+  ThreadRealtimeAppendSpeechResponse: emptyResponse("ThreadRealtimeAppendSpeechResponse"),
+  ThreadRealtimeStopResponse: emptyResponse("ThreadRealtimeStopResponse"),
+};
+
 const ManualSchemas: Record<string, Schema.Json> = {
+  ...RealtimeSchemas,
   ThreadSettingsUpdateParams: {
     type: "object",
     title: "ThreadSettingsUpdateParams",

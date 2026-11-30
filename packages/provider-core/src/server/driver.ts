@@ -41,6 +41,24 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
     readonly workspaceModelsPending?: boolean;
   };
 
+export type RealtimeVoiceEvent =
+  /** PCM16 mono, base64. */
+  | { readonly type: "audio"; readonly data: string; readonly sampleRate: number }
+  | { readonly type: "transcript"; readonly role: "user" | "assistant"; readonly text: string }
+  | { readonly type: "speechStarted" }
+  | { readonly type: "speechStopped" }
+  /** The voice model asked for an answer it cannot give itself. */
+  | { readonly type: "handoff"; readonly text: string };
+
+export interface RealtimeVoiceSession {
+  /** Ends when the session closes. */
+  readonly events: Stream.Stream<RealtimeVoiceEvent>;
+  /** PCM16 mono at 24 kHz, base64. */
+  readonly appendAudio: (data: string) => Effect.Effect<void, ProviderDriverError>;
+  /** Has the voice model say `text` in its own words. */
+  readonly speak: (text: string) => Effect.Effect<void, ProviderDriverError>;
+}
+
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind;
@@ -71,6 +89,12 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
+  /** A live speech session whose answers T3 supplies, so any thread's agent can reply by voice. */
+  readonly openRealtimeVoice?: Effect.Effect<
+    RealtimeVoiceSession,
+    ProviderDriverError,
+    Scope.Scope
+  >;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly auth?: ProviderAuthController;
