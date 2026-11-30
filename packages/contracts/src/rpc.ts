@@ -446,6 +446,8 @@ import {
   WorkflowRunsSubscribeInput,
 } from "./workflow.ts";
 import {
+  CoordinatorVoiceAudioInput,
+  CoordinatorVoiceEvent,
   GlobalOrchestratorConfig,
   GlobalOrchestratorError,
   GlobalOrchestratorSetConfigInput,
@@ -669,6 +671,8 @@ export const WS_METHODS = {
   globalOrchestratorEnsureThread: "globalOrchestrator.ensureThread",
   globalOrchestratorRecreateThread: "globalOrchestrator.recreateThread",
   globalOrchestratorSetConfig: "globalOrchestrator.setConfig",
+  globalOrchestratorVoiceCall: "globalOrchestrator.voiceCall",
+  globalOrchestratorVoiceAudio: "globalOrchestrator.voiceAudio",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2463,6 +2467,20 @@ const WsGlobalOrchestratorRecreateThreadRpc = Rpc.make(
   },
 );
 
+// Unsubscribing ends the call. One call per server at a time.
+const WsGlobalOrchestratorVoiceCallRpc = Rpc.make(WS_METHODS.globalOrchestratorVoiceCall, {
+  payload: Schema.Struct({}),
+  success: CoordinatorVoiceEvent,
+  error: Schema.Union([GlobalOrchestratorError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+// Microphone audio for the live call, in short chunks.
+const WsGlobalOrchestratorVoiceAudioRpc = Rpc.make(WS_METHODS.globalOrchestratorVoiceAudio, {
+  payload: CoordinatorVoiceAudioInput,
+  error: Schema.Union([GlobalOrchestratorError, EnvironmentAuthorizationError]),
+});
+
 const WsGlobalOrchestratorSetConfigRpc = Rpc.make(WS_METHODS.globalOrchestratorSetConfig, {
   payload: GlobalOrchestratorSetConfigInput,
   success: GlobalOrchestratorConfig,
@@ -2665,6 +2683,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsGlobalOrchestratorEnsureThreadRpc,
   WsGlobalOrchestratorRecreateThreadRpc,
   WsGlobalOrchestratorSetConfigRpc,
+  WsGlobalOrchestratorVoiceCallRpc,
+  WsGlobalOrchestratorVoiceAudioRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
