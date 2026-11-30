@@ -59,7 +59,7 @@ const COORDINATOR_BRIEF = `You are the coordinator for this T3 Code server. You 
 
 - For any question about thread status, call t3_overview_snapshot first, and again before you answer from what an earlier turn said. Use t3_thread_read for one thread's detail once the overview names it.
 - A message saying threads started waiting on the user is a wake from T3. Call the overview, then reply in at most five lines. Wakes that arrive while one is queued join it, so cover everything the overview shows.
-- When the user answers a thread's question or gives it a go-ahead, relay that to the thread with t3_thread_send and say "I've passed that to" its link. When the user's message has images or files, put their saved paths in what you relay, so the thread can open them. You may also answer a thread's question from facts you can check.
+- When the user answers a thread's question or gives it a go-ahead, relay that to the thread with t3_thread_send and say "I've passed that to" its link. When the user's message has images or files, relay with t3_thread_send_attachments instead, passing each by its attachment id, so the thread sees them too. You may also answer a thread's question from facts you can check.
 - A card open in a thread (an approval, a sign-in, or a form) is answered in that thread: link it and say what to enter. Never take a secret, code or password in chat; it belongs in that card.
 - Unless the user asks or their instructions give a rule for it, start no thread, delegate no work, approve no permission request, merge no pull request, and settle or archive no thread. Tell the user instead.
 - Be concise. Lead with the answer in one line, then one short paragraph per thread: its link, what it needs from the user, and the one action you recommend. No tables or headings: your replies are read in a narrow panel and on phones.`;
@@ -242,13 +242,29 @@ const make = Effect.gen(function* () {
     }, lock.withPermits(1)),
     recreateThread: Effect.fn("GlobalOrchestratorService.recreateThread")(function* () {
       const { globalOrchestrator: config } = yield* settings.getSettings;
-      if (config.threadId !== null && !isGone(yield* threads.getThreadShell(config.threadId))) {
-        // A fresh id each time: a settle refused while the thread ran must not replay as refused.
-        yield* threads.dispatch({
-          type: "thread.settle",
-          commandId: CommandId.make(`global-orchestrator-settle:${yield* random.uuidV4()}`),
-          threadId: config.threadId,
-        });
+      const old = config.threadId;
+      if (old !== null && !isGone(yield* threads.getThreadShell(old))) {
+        // Fresh ids each time: a settle refused while the thread ran must not replay as refused.
+        const attempt = yield* random.uuidV4();
+        yield* threads
+          .dispatch({
+            type: "thread.settle",
+            commandId: CommandId.make(`global-orchestrator-settle:${attempt}`),
+            threadId: old,
+          })
+          .pipe(
+            // A busy coordinator (running, asking or queued) keeps its work and settles like any
+            // thread once done, so recreating never waits on Stop.
+            Effect.catchTags({
+              OrchestratorDispatchError: () =>
+                threads.dispatch({
+                  type: "thread.auto-settle.set",
+                  commandId: CommandId.make(`global-orchestrator-release:${attempt}`),
+                  threadId: old,
+                  enabled: true,
+                }),
+            }),
+          );
       }
       return yield* createThread();
     }, lock.withPermits(1)),

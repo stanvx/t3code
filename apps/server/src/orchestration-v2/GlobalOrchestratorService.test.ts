@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GlobalOrchestratorService from "./GlobalOrchestratorService.ts";
+import * as Orchestrator from "./Orchestrator.ts";
 import * as OverviewSnapshotService from "./OverviewSnapshotService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -95,7 +96,13 @@ const harness = Effect.fnUntraced(function* (
                 (command.type === "thread.settle" && running.has(command.threadId))
               ) {
                 refused.add(command.commandId);
-                return Effect.die(`refused ${command.commandId}`);
+                return Effect.fail(
+                  new Orchestrator.OrchestratorDispatchError({
+                    commandId: command.commandId,
+                    commandType: command.type,
+                    cause: "The thread is still running. Stop it before settling.",
+                  }),
+                );
               }
               dispatched.push(command);
               if (command.type === "message.dispatch") runStatus.set(command.messageId, "queued");
@@ -248,19 +255,31 @@ describe("GlobalOrchestratorService", () => {
     }),
   );
 
-  it.effect("recreates once the old coordinator stops, after a refusal while it ran", () =>
+  it.effect("recreates while the old coordinator runs, leaving it to settle once done", () =>
     Effect.gen(function* () {
-      const { layer, running } = yield* harness();
+      const { layer, running, dispatched, shells } = yield* harness();
       yield* Effect.gen(function* () {
         const service = yield* GlobalOrchestratorService.GlobalOrchestratorService;
         const first = (yield* service.ensureThread()).threadId!;
         running.add(first);
-        const refused = yield* service.recreateThread().pipe(Effect.exit);
-        expect(refused._tag).toBe("Failure");
 
-        running.delete(first);
         const recreated = yield* service.recreateThread();
+
         expect(recreated.threadId).not.toBe(first);
+        expect(shells.get(first)?.settledOverride).not.toBe("settled");
+        expect(dispatched).toContainEqual(
+          expect.objectContaining({
+            type: "thread.auto-settle.set",
+            threadId: first,
+            enabled: true,
+          }),
+        );
+
+        // Once it stops, a later recreate settles the coordinator it replaces.
+        const second = recreated.threadId!;
+        const third = yield* service.recreateThread();
+        expect(third.threadId).not.toBe(second);
+        expect(shells.get(second)?.settledOverride).toBe("settled");
       }).pipe(Effect.provide(layer));
     }),
   );

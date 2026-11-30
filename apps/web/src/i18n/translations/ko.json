@@ -13216,7 +13216,6 @@
   "18c07100c76fcb89": "Coordinator permissions",
   "564e8cf8f2936516": "Coordinator instructions",
   "fae1746bf666e885": "Added to T3's coordinator brief when a new one starts.",
-  "678c2079c478ab13": "Changes here apply to the next coordinator. The current one is settled, not deleted.",
   "5e57943bf357f38c": "Recreate coordinator",
   "ea6f3afd15dadcf1": "Coordinator model",
   "2738a404b0b035a9": "beta orchestrator coordinator briefing decisions waiting review every thread",
@@ -13227,5 +13226,7 @@
   "c323c81312b2eb80": "Go to coordinator",
   "7c8c4d96f1af7813": "Show briefing in thread details",
   "8e6ab0d8eb7ab574": "Recreate coordinator",
-  "5d3a48a809f80469": "Coordinator settings"
+  "5d3a48a809f80469": "Coordinator settings",
+  "d2de0e00b7ff30c2": "Ask about your threads, or answer one",
+  "d4bb6ba70e85edd7": "Changes here apply to the next coordinator. The current one settles once it finishes; nothing is deleted."
 }

@@ -28,6 +28,7 @@ import * as DateTime from "effect/DateTime";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -43,6 +44,11 @@ import {
 } from "../../orchestration-v2/Orchestrator.ts";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import {
+  createAttachmentId,
+  resolveAttachmentPath,
+  resolveAttachmentPathById,
+} from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
@@ -1703,6 +1709,74 @@ it.effect.each([
         Layer.provide(AssetSigner.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-attachment-" })),
         Layer.provide(
+          DocumentText.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  );
+});
+
+it.effect("t3_thread_send_attachments passes on the caller's own attachment as a copy", () => {
+  const own = ChatImageAttachment.make({
+    type: "image",
+    id: createAttachmentId(threadId)!,
+    name: "screenshot.png",
+    mimeType: "image/png",
+    sizeBytes: 4,
+  });
+  const sent: Array<ReadonlyArray<{ readonly id: string }>> = [];
+  return Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const original = resolveAttachmentPath({ attachmentsDir, attachment: own })!;
+    yield* fileSystem.writeFileString(original, "png!");
+    const server = yield* McpServer.McpServer;
+    const result = yield* server
+      .callTool({
+        name: "t3_thread_send_attachments",
+        arguments: { threadId: sendTargetId, message: "From the user.", attachments: [own] },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(result.isError).toBe(false);
+    const [copy] = sent[0]!;
+    expect(copy!.id).not.toBe(own.id);
+    const copied = resolveAttachmentPathById({ attachmentsDir, attachmentId: copy!.id });
+    expect(copied).not.toBeNull();
+    expect(yield* fileSystem.readFileString(copied!)).toBe("png!");
+    // The caller keeps its own file.
+    expect(yield* fileSystem.readFileString(original)).toBe("png!");
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerAttachmentToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getProjectThreadRecords: (ref) =>
+              Effect.succeed({
+                ...McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(ref.threadId),
+                ),
+                messages: ref.threadId === threadId ? [{ attachments: [own] }] : [],
+              } as never),
+            sendToThread: (input) => {
+              sent.push(input.attachments);
+              return Effect.succeed({
+                run: { id: RunId.make("forwarded-run"), status: "queued" },
+                message: { attachments: input.attachments },
+              } as never);
+            },
+          }),
+        ),
+        Layer.provide(AssetSigner.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-attachment-" })),
+        Layer.provideMerge(
           DocumentText.layer.pipe(
             Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),

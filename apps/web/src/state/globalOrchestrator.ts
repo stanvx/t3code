@@ -1,7 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
 import { createGlobalOrchestratorEnvironmentAtoms } from "@t3tools/client-runtime/state/globalOrchestrator";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type {
+  EnvironmentId,
+  GlobalOrchestratorConfig,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -33,4 +39,14 @@ export async function ensureCoordinatorThread(
     { reportFailure: true, reportDefect: true },
   );
   return AsyncResult.isSuccess(result) ? result.value.threadId : null;
+}
+
+const NO_CONFIG = Atom.make<GlobalOrchestratorConfig | null>(null);
+
+/** Whether `ref` is its machine's coordinator, while Labs → Coordinator is on. */
+export function useIsCoordinatorThread(ref: ScopedThreadRef | null): boolean {
+  const config = useAtomValue(
+    ref === null ? NO_CONFIG : globalOrchestratorEnvironment.configAtom(ref.environmentId),
+  );
+  return ref !== null && config?.enabled === true && config.threadId === ref.threadId;
 }

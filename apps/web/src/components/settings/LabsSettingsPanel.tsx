@@ -551,7 +551,10 @@ function RecreateCoordinatorButton(props: {
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-muted-foreground text-xs">
-        <T>Changes here apply to the next coordinator. The current one is settled, not deleted.</T>
+        <T>
+          Changes here apply to the next coordinator. The current one settles once it finishes;
+          nothing is deleted.
+        </T>
       </span>
       <Button
         size="xs"
