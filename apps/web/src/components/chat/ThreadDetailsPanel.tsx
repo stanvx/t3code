@@ -21,6 +21,7 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
+import { CoordinatorDetails } from "../orchestrator/CoordinatorDetails";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
@@ -321,6 +322,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,
+          coordinator:
+            !props.draftId && visible.coordinator ? (
+              <CoordinatorDetails threadRef={activeThreadRef} />
+            ) : null,
         };
         return (
           <>

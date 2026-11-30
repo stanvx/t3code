@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   overview: null as unknown,
   navigate: (() => undefined) as (options: unknown) => void,
   ensureThread: (async () => undefined) as (input: unknown) => Promise<unknown>,
+  menuChoice: null as string | null,
+  showMenu: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", async (original) => ({
@@ -37,6 +39,16 @@ vi.mock("../../state/globalOrchestrator", () => ({
     overviewAtom: () => state.overview,
     ensureThread: {},
   },
+}));
+vi.mock("../../localApi", () => ({
+  readLocalApi: () => ({
+    contextMenu: {
+      show: async (items: unknown) => {
+        state.showMenu(items);
+        return state.menuChoice;
+      },
+    },
+  }),
 }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => (input: unknown) => state.ensureThread(input),
@@ -160,5 +172,30 @@ describe("GlobalOrchestratorSidebarRow", () => {
 
     const row = screen.getByRole("button", { name: "Coordinator needs your answer" });
     await expect.element(row.getByText("Needs your answer")).toBeVisible();
+  });
+
+  it("right-click offers open, the briefing toggle, recreate and settings", async () => {
+    setup({ enabled: true, threadId: ThreadId.make("old") }, counts(0, 0));
+    const fresh = ThreadId.make("fresh");
+    state.ensureThread = vi.fn(async () =>
+      AsyncResult.success({ ...DEFAULT_GLOBAL_ORCHESTRATOR_CONFIG, threadId: fresh }),
+    );
+    state.menuChoice = "recreate";
+    await using screen = await render(<GlobalOrchestratorSidebarRow routeThreadKey={null} />);
+
+    await screen.getByRole("button", { name: /Coordinator/ }).click({ button: "right" });
+
+    await vi.waitFor(() =>
+      expect(state.navigate).toHaveBeenCalledWith({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: "local", threadId: fresh },
+      }),
+    );
+    expect(state.showMenu).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "open", label: "Open coordinator" }),
+      expect.objectContaining({ id: "briefing", checked: true }),
+      expect.objectContaining({ id: "recreate", label: "Recreate coordinator" }),
+      expect.objectContaining({ id: "settings", label: "Coordinator settings" }),
+    ]);
   });
 });

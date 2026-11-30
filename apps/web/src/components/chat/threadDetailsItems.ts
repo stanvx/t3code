@@ -34,6 +34,8 @@ export const THREAD_DETAILS_ITEMS = [
     label: msg("Machine load", { $context: "thread details item: CPU, memory and disk use" }),
     defaultVisible: false,
   },
+  // Offered only while Labs → Coordinator is on.
+  { id: "coordinator", label: msg("Coordinator"), defaultVisible: true },
 ] as const;
 
 export type ThreadDetailsItemId = (typeof THREAD_DETAILS_ITEMS)[number]["id"];
@@ -101,6 +103,7 @@ export const THREAD_DETAILS_BLOCKS = [
     group: null,
     label: msg("Machine load", { $context: "thread details item: CPU, memory and disk use" }),
   },
+  { id: "coordinator", group: null, label: msg("Coordinator") },
 ] as const;
 
 export type ThreadDetailsBlockId = (typeof THREAD_DETAILS_BLOCKS)[number]["id"];
