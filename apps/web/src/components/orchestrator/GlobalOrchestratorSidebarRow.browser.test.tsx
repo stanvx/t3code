@@ -9,7 +9,10 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { RegistryProvider } from "@effect/atom-react";
+
 import { render } from "../../../test/render";
+import { coordinatorCallAtom } from "../../state/coordinatorCall";
 import { GlobalOrchestratorSidebarRow } from "./GlobalOrchestratorSidebarRow";
 
 import "~/index.css";
@@ -22,6 +25,8 @@ const state = vi.hoisted(() => ({
   ensureThread: (async () => undefined) as (input: unknown) => Promise<unknown>,
   menuChoice: null as string | null,
   showMenu: vi.fn(),
+  startCall: vi.fn(),
+  endCall: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", async (original) => ({
@@ -37,9 +42,19 @@ vi.mock("../../state/globalOrchestrator", () => ({
     configAtom: () => state.config,
     summedCountsAtom: () => state.counts,
     overviewAtom: () => state.overview,
+    voiceCall: { permissionAtom: () => Atom.make(true) },
     ensureThread: {},
   },
 }));
+vi.mock("../../state/coordinatorCall", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    coordinatorCallAtom: Atom.make<unknown>({ status: "idle" }),
+    startCoordinatorCall: (environmentId: string) => state.startCall(environmentId),
+    endCoordinatorCall: () => state.endCall(),
+    setCoordinatorCallMuted: () => undefined,
+  };
+});
 vi.mock("../../localApi", () => ({
   readLocalApi: () => ({
     contextMenu: {
@@ -79,6 +94,8 @@ const setup = (
       : AsyncResult.success({ generatedAt: "2026-11-30T00:00:00.000Z", counts: summed, items }),
   );
   state.navigate = vi.fn();
+  state.startCall = vi.fn();
+  state.endCall = vi.fn();
   // The server answers with the live coordinator.
   state.ensureThread = vi.fn(async () =>
     AsyncResult.success({ ...DEFAULT_GLOBAL_ORCHESTRATOR_CONFIG, ...config }),
@@ -86,6 +103,43 @@ const setup = (
 };
 
 describe("GlobalOrchestratorSidebarRow", () => {
+  it("offers Talk only while Labs voice is on, and starts the call on this machine", async () => {
+    setup({ enabled: true, voice: false }, counts(1, 0));
+    {
+      await using screen = await render(<GlobalOrchestratorSidebarRow routeThreadKey={null} />);
+      await expect.element(screen.getByRole("button", { name: /Coordinator:/ })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Talk" }).query()).toBeNull();
+    }
+    setup({ enabled: true, voice: true }, counts(1, 0));
+    await using screen = await render(<GlobalOrchestratorSidebarRow routeThreadKey={null} />);
+    await screen.getByRole("button", { name: "Talk" }).click();
+    expect(state.startCall).toHaveBeenCalledWith("local");
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it("turns into the call while one is live, with the last caption, Mute and End", async () => {
+    setup({ enabled: true, voice: true }, counts(1, 0));
+    const live = {
+      status: "live",
+      environmentId: "local",
+      startedAt: Date.parse("2026-11-30T00:00:00.000Z"),
+      caption: { speaker: "coordinator", text: "PR 131's checks are failing on lint." },
+      thinking: false,
+      muted: false,
+    } as const;
+    await using screen = await render(
+      <RegistryProvider initialValues={[[coordinatorCallAtom, live]]}>
+        <GlobalOrchestratorSidebarRow routeThreadKey={null} />
+      </RegistryProvider>,
+    );
+    const card = screen.getByRole("group", { name: "Call with the coordinator" });
+    await expect.element(card.getByText("PR 131's checks are failing on lint.")).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Mute" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Talk" }).query()).toBeNull();
+    await card.getByRole("button", { name: "End" }).click();
+    expect(state.endCall).toHaveBeenCalled();
+  });
+
   it("is absent while the feature is off", async () => {
     setup({ enabled: false }, counts(2, 1));
     await using screen = await render(<GlobalOrchestratorSidebarRow routeThreadKey={null} />);

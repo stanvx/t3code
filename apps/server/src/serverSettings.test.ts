@@ -255,6 +255,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           runtimeMode: "approval-required",
           instructions: "",
           nudges: false,
+          voice: false,
         });
         const saved = yield* decodeServerSettingsJson(
           yield* fs.readFileString(config.settingsPath),

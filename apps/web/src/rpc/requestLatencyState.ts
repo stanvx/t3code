@@ -32,6 +32,8 @@ const pendingRpcAckRequests = new Map<string, PendingRpcAckRequest>();
 const untrackedRpcAckMethods = new Set<string>([
   WS_METHODS.serverGetUsageSummary,
   WS_METHODS.serverReportClientActivity,
+  // Ten microphone chunks a second; a stalled call drops chunks instead of warning.
+  WS_METHODS.globalOrchestratorVoiceAudio,
   WS_METHODS.sourceControlSignInWait,
 ]);
 const longRunningRpcAckMethods = new Set<string>([
