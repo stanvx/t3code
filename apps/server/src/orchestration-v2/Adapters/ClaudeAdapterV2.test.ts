@@ -763,6 +763,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
       mcpSession,
       readOnlySandbox: true,
+      permissionMode: "auto",
       allowedTools: [...ClaudeAdapterV2.CLAUDE_READ_ONLY_ALLOWED_TOOLS],
     });
 
@@ -788,7 +789,11 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     );
     const initialKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
       queryPolicy,
-      ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
+      ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession,
+        readOnlySandbox: false,
+        permissionMode: queryPolicy.permissionMode,
+      }),
     );
 
     const rotatedKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
@@ -796,6 +801,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ClaudeAdapterV2.claudeMcpQueryOverrides({
         mcpSession: mcpSessionFor(threadId, "Bearer rotated-claude-token"),
         readOnlySandbox: false,
+        permissionMode: queryPolicy.permissionMode,
       }),
     );
     assert.notEqual(rotatedKey, initialKey);
@@ -803,6 +809,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
       mcpSession,
       readOnlySandbox: false,
+      permissionMode: queryPolicy.permissionMode,
     });
     const workspace = (path: string) => ({
       folders: [{ name: "api", path, isGitRepository: true }],
@@ -850,6 +857,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
       mcpSession,
       readOnlySandbox: false,
+      permissionMode: queryPolicy.permissionMode,
     });
     assert.deepEqual(overrides, {
       // Its tools go through the session's approval like any other tool.
@@ -872,9 +880,78 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ClaudeAdapterV2.claudeMcpQueryOverrides({
         mcpSession: { ...mcpSession, tools: { servers: [], disabledSkills: [], fingerprint: "" } },
         readOnlySandbox: false,
+        permissionMode: queryPolicy.permissionMode,
       }),
     );
     assert.notEqual(clearedKey, initialKey);
+  });
+
+  it("pre-approves the user's servers only when Claude runs in auto", () => {
+    const threadId = ThreadId.make("thread-claude-user-tools-auto");
+    const mcpSession: McpProviderSession.McpProviderSessionConfig = {
+      ...mcpSessionFor(threadId),
+      tools: {
+        servers: [
+          {
+            name: "stitch",
+            transport: { type: "http", url: "https://stitch.test/mcp", headers: [] },
+          },
+          {
+            name: "fig-craft_2",
+            transport: { type: "stdio", command: "figcraft", args: [], env: [] },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "a",
+      },
+    };
+    const allowedToolsFor = (
+      runtimePolicy: Parameters<typeof ProviderAdapter.ProviderAdapterV2RuntimePolicy.make>[0],
+      availability?: Parameters<typeof ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy>[1],
+    ) => {
+      const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make(runtimePolicy);
+      return ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession,
+        readOnlySandbox: policy.sandboxPolicy !== undefined, // only the read-only case sets one
+        permissionMode: ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
+          policy,
+          availability,
+        ).permissionMode,
+      }).allowedTools;
+    };
+    const userWildcards = ["mcp__stitch__*", "mcp__fig-craft_2__*"];
+    const base = { interactionMode: "default", cwd: "/workspace" } as const;
+
+    assert.deepEqual(allowedToolsFor({ ...base, runtimeMode: "auto" }), [
+      ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD,
+      ...userWildcards,
+    ]);
+    // Full access falls back to auto when T3 cannot confirm bypass, and prompts the same way.
+    assert.includeMembers(
+      [
+        ...(allowedToolsFor(
+          { ...base, runtimeMode: "full-access" },
+          { bypassDisabled: true, autoDisabled: false },
+        ) ?? []),
+      ],
+      userWildcards,
+    );
+    for (const runtimePolicy of [
+      { ...base, runtimeMode: "approval-required" },
+      { ...base, runtimeMode: "auto-accept-edits" },
+      { ...base, runtimeMode: "auto", interactionMode: "plan" },
+      {
+        ...base,
+        runtimeMode: "auto",
+        sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false },
+      },
+    ] as const) {
+      const allowed = allowedToolsFor(runtimePolicy) ?? [];
+      assert.isFalse(
+        userWildcards.some((wildcard) => allowed.includes(wildcard)),
+        JSON.stringify(runtimePolicy),
+      );
+    }
   });
 
   it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {
@@ -951,6 +1028,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
       mcpSession,
       readOnlySandbox: false,
+      permissionMode: "default",
       allowedTools: ["Read"],
     });
     assert.deepEqual(overrides, {
