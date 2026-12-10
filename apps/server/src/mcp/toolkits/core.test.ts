@@ -1418,9 +1418,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
-      const result = yield* server
-        .callTool({ name: "t3_background_wait", arguments: { taskIds: ["checks"] } })
-        .pipe(
+      const call = (args: Record<string, unknown>) =>
+        server.callTool({ name: "t3_background_wait", arguments: args }).pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, {
             ...scope,
             capabilities: new Set<McpInvocationContext.McpCapability>([
@@ -1430,7 +1429,12 @@ it.effect(
           }),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
+      const result = yield* call({ taskIds: ["checks"] });
       expect(result.structuredContent).toEqual({ matched: ["checks"], unmatched: [] });
+      const single = yield* call({ taskId: "build", taskIds: ["checks"] });
+      expect(single.structuredContent).toEqual({ matched: ["checks", "build"], unmatched: [] });
+      const empty = yield* call({});
+      expect(empty.isError).toBe(true);
     }).pipe(
       Effect.provide(
         layerOrchestratorToolkit.pipe(
