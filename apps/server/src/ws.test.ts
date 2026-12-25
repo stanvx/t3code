@@ -139,6 +139,7 @@ import * as ReviewService from "./review/ReviewService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
+import * as CoordinatorVoiceService from "./orchestration-v2/CoordinatorVoiceService.ts";
 import * as GlobalOrchestratorService from "./orchestration-v2/GlobalOrchestratorService.ts";
 import * as OverviewSnapshotService from "./orchestration-v2/OverviewSnapshotService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -956,6 +957,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
   Layer.mock(OverviewSnapshotService.OverviewSnapshotService)({}),
   Layer.mock(GlobalOrchestratorService.GlobalOrchestratorService)({}),
+  Layer.mock(CoordinatorVoiceService.CoordinatorVoiceService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(FeedbackStore.FeedbackStore)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),

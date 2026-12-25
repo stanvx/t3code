@@ -19,7 +19,9 @@ it("meters microphone-only capture like transcription without emitting PCM", asy
       return true;
     }
   }
-  let Processor!: new (options?: { processorOptions: { meterOnly: boolean } }) => Worklet;
+  let Processor!: new (options?: {
+    processorOptions: import("./pcmWorklet").PcmCaptureOptions;
+  }) => Worklet;
   setGlobal("sampleRate", 48_000);
   setGlobal("AudioWorkletProcessor", Worklet);
   setGlobal("registerProcessor", (_name: string, processor: typeof Processor) => {
@@ -61,4 +63,47 @@ it("meters microphone-only capture like transcription without emitting PCM", asy
   );
   microphone.port.onmessage?.({ data: "stop" });
   expect(microphone.port.postMessage).toHaveBeenLastCalledWith("stopped");
+});
+
+it("captures a live call at 24 kHz in 100 ms chunks, without the dictation limit", async () => {
+  using globals = new DisposableStack();
+  const setGlobal = (name: string, value: unknown) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    globals.defer(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  };
+  class Worklet {
+    readonly port = {
+      onmessage: null as ((event: { data: string }) => void) | null,
+      postMessage: vi.fn<(data: unknown) => void>(),
+    };
+    process(_inputs: Float32Array[][]): boolean {
+      return true;
+    }
+  }
+  let Processor!: new (options?: {
+    processorOptions: import("./pcmWorklet").PcmCaptureOptions;
+  }) => Worklet;
+  setGlobal("sampleRate", 48_000);
+  setGlobal("AudioWorkletProcessor", Worklet);
+  setGlobal("registerProcessor", (_name: string, processor: typeof Processor) => {
+    Processor = processor;
+  });
+  vi.resetModules();
+  await import("./pcmWorklet");
+  const call = new Processor({
+    processorOptions: { targetRate: 24_000, chunkSamples: 2_400, maxSamples: 0 },
+  });
+  call.port.onmessage?.({ data: "start" });
+  // Six minutes at 48 kHz: past the five-minute dictation limit.
+  for (let second = 0; second < 360; second++) call.process([[new Float32Array(48_000)]]);
+  const chunks = call.port.postMessage.mock.calls
+    .map(([data]) => data)
+    .filter((data) => data instanceof Float32Array);
+  expect(chunks.every((chunk) => chunk.length === 2_400)).toBe(true);
+  expect(chunks.length).toBeGreaterThanOrEqual(360 * 10 - 1);
+  expect(call.port.postMessage).not.toHaveBeenCalledWith("limit");
 });

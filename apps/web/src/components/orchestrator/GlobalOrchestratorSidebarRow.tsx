@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { BriefcaseBusinessIcon } from "lucide-react";
+import { AudioLinesIcon, BriefcaseBusinessIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { ContextMenuSource } from "@t3tools/contracts";
@@ -26,10 +26,14 @@ import {
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../../state/environments";
 import { globalOrchestratorEnvironment } from "../../state/globalOrchestrator";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { coordinatorCallAtom, startCoordinatorCall } from "../../state/coordinatorCall";
+import { Button } from "../ui/button";
+import { CoordinatorCallCard } from "./CoordinatorCallCard";
 
 const NO_CONFIG = Atom.make<GlobalOrchestratorConfig | null>(null);
 const COORDINATOR_ITEM = THREAD_DETAILS_ITEMS.find((item) => item.id === "coordinator")!;
 const NO_OVERVIEW = Atom.make(AsyncResult.initial<OverviewSnapshot, never>());
+const NO_PERMISSION = Atom.make(false);
 
 // The ambient states, quietest last: the coordinator itself, decisions, reviews, all clear.
 const DOT = {
@@ -75,7 +79,17 @@ export function GlobalOrchestratorSidebarRow({
   const recreate = useAtomCommand(globalOrchestratorEnvironment.recreateThread);
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const [opening, setOpening] = useState(false);
-  if (environmentId === null || config?.enabled !== true) return null;
+  const call = useAtomValue(coordinatorCallAtom);
+  const canCall = useAtomValue(
+    environmentId === null
+      ? NO_PERMISSION
+      : globalOrchestratorEnvironment.voiceCall.permissionAtom(environmentId),
+  );
+  // A live call keeps its controls even if Labs is switched off under it.
+  if (environmentId === null || config?.enabled !== true) {
+    return call.status === "idle" ? null : <CoordinatorCallCard />;
+  }
+  const showTalk = config.voice && canCall && call.status === "idle";
 
   // Always through the server, which replaces a coordinator the user archived, settled or deleted.
   const open = async (target: EnvironmentId) => {
@@ -152,7 +166,12 @@ export function GlobalOrchestratorSidebarRow({
     })();
   };
   return (
-    <div className="py-0.5">
+    <div
+      className={cn(
+        "relative my-0.5",
+        call.status !== "idle" && "rounded-lg bg-primary/5 ring-1 ring-primary/40",
+      )}
+    >
       <button
         type="button"
         disabled={opening}
@@ -189,6 +208,8 @@ export function GlobalOrchestratorSidebarRow({
             {counts === null ? null : (
               <span className={cn("ms-auto size-2 shrink-0 rounded-full", DOT[state])} />
             )}
+            {/* Room for Talk, which sits over the row so the row stays one button. */}
+            {showTalk ? <span className="w-14 shrink-0" /> : null}
           </span>
           <span className="truncate text-secondary-label text-xs">
             {counts === null ? (
@@ -213,6 +234,18 @@ export function GlobalOrchestratorSidebarRow({
           </span>
         </span>
       </button>
+      {showTalk ? (
+        <Button
+          size="micro"
+          variant="outline"
+          className="absolute end-(--sidebar-row-content-inset) top-(--sidebar-content-inset) mt-0.5"
+          onClick={() => void startCoordinatorCall(environmentId)}
+        >
+          <AudioLinesIcon aria-hidden />
+          <T>Talk</T>
+        </Button>
+      ) : null}
+      <CoordinatorCallCard />
     </div>
   );
 }

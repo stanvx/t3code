@@ -13303,5 +13303,19 @@
   "8e6ab0d8eb7ab574": "Recreate coordinator",
   "5d3a48a809f80469": "Coordinator settings",
   "d2de0e00b7ff30c2": "Ask about your threads, or answer one",
-  "d4bb6ba70e85edd7": "Changes here apply to the next coordinator. The current one settles once it finishes; nothing is deleted."
+  "d4bb6ba70e85edd7": "Changes here apply to the next coordinator. The current one settles once it finishes; nothing is deleted.",
+  "362221b81cee0296": "Could not start the coordinator call",
+  "5a060d3eaa74ac15": "Call with the coordinator",
+  "f9ff402478475da5": "You: {text}",
+  "c404674ac931b4cd": "Connecting…",
+  "b0535ab3daa110c6": "On a call",
+  "5cfe6f9adb65cfd0": "Checking with the coordinator…",
+  "ecf6d01777d4fcdd": "Ask what needs you, or tell a thread what to do.",
+  "6c8397d987f7219d": "Unmute",
+  "37f2d4fa6c2d16fa": "Mute",
+  "e72a5d4b2081c99a": "End",
+  "2452ed7b3af916b1": "Talk",
+  "0dc40e02786ef222": "Talk to the coordinator",
+  "cb1cac4f802b5ff4": "Adds Talk to the Coordinator row for live calls. Needs a Codex provider; its voice uses that account's usage.",
+  "9de77c7f915eaa0e": "Talk to the coordinator"
 }

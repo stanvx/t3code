@@ -112,6 +112,8 @@ export const GlobalOrchestratorConfig = Schema.Struct({
   instructions: TrimmedString.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   /** Wake the coordinator when a thread starts waiting on you or fails. Each wake is a paid turn. */
   nudges: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Live voice calls with the coordinator, through a Codex provider's realtime voice. */
+  voice: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type GlobalOrchestratorConfig = typeof GlobalOrchestratorConfig.Type;
 
@@ -127,8 +129,30 @@ export const GlobalOrchestratorSetConfigInput = Schema.Struct({
   runtimeMode: Schema.optionalKey(RuntimeMode),
   instructions: Schema.optionalKey(TrimmedString),
   nudges: Schema.optionalKey(Schema.Boolean),
+  voice: Schema.optionalKey(Schema.Boolean),
 });
 export type GlobalOrchestratorSetConfigInput = typeof GlobalOrchestratorSetConfigInput.Type;
+
+/** One live call with the coordinator. The stream ends when the call does. */
+export const CoordinatorVoiceEvent = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("live") }),
+  /** PCM16 mono, base64. */
+  Schema.Struct({ type: Schema.Literal("audio"), data: Schema.String, sampleRate: PositiveInt }),
+  Schema.Struct({
+    type: Schema.Literal("caption"),
+    speaker: Schema.Literals(["you", "coordinator"]),
+    text: Schema.String,
+  }),
+  /** The user started talking: drop coordinator speech already queued for playback. */
+  Schema.Struct({ type: Schema.Literal("interrupted") }),
+  /** A spoken request went to the coordinator thread (active), or its answer came back. */
+  Schema.Struct({ type: Schema.Literal("thinking"), active: Schema.Boolean }),
+]);
+export type CoordinatorVoiceEvent = typeof CoordinatorVoiceEvent.Type;
+
+/** PCM16 mono at 24 kHz, base64. */
+export const CoordinatorVoiceAudioInput = Schema.Struct({ data: Schema.String });
+export type CoordinatorVoiceAudioInput = typeof CoordinatorVoiceAudioInput.Type;
 
 export class GlobalOrchestratorError extends Schema.TaggedError<GlobalOrchestratorError>()(
   "GlobalOrchestratorError",
