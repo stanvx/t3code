@@ -406,6 +406,25 @@ function GlobalOrchestratorSettings({
               aria-label={gt("Wake the coordinator when a thread needs you")}
             />
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex flex-col">
+              <span className="text-sm">
+                <T>Talk to the coordinator</T>
+              </span>
+              <span className="text-muted-foreground text-xs">
+                <T>
+                  Adds Talk to the Coordinator row for live calls. Needs a Codex provider; its voice
+                  uses that account's usage.
+                </T>
+              </span>
+            </span>
+            <Switch
+              checked={config.voice}
+              disabled={!canConfigure}
+              onCheckedChange={(checked) => void save({ voice: Boolean(checked) })}
+              aria-label={gt("Talk to the coordinator")}
+            />
+          </div>
           <RecreateCoordinatorButton
             environmentId={environmentId}
             exists={config.threadId !== null}

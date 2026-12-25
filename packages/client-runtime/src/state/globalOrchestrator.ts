@@ -16,6 +16,7 @@ import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcStreamCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -117,6 +118,16 @@ export function createGlobalOrchestratorEnvironmentAtoms<R, E>(
       label: "environment-data:global-orchestrator:recreate-thread",
       tag: WS_METHODS.globalOrchestratorRecreateThread,
       concurrency: { mode: "singleFlight", key: byEnvironment },
+    }),
+    /** Runs a live call until the server ends it or the command is interrupted. */
+    voiceCall: createEnvironmentRpcStreamCommand(runtime, {
+      label: "environment-data:global-orchestrator:voice-call",
+      tag: WS_METHODS.globalOrchestratorVoiceCall,
+      concurrency: { mode: "singleFlight", key: byEnvironment },
+    }),
+    voiceAudio: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:global-orchestrator:voice-audio",
+      tag: WS_METHODS.globalOrchestratorVoiceAudio,
     }),
     // In order, so the last of several quick changes is the one that stays.
     setConfig: createEnvironmentRpcCommand(runtime, {

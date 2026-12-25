@@ -52,6 +52,7 @@ describe("globalOrchestrator setting", () => {
       runtimeMode: "approval-required",
       instructions: "",
       nudges: false,
+      voice: false,
     });
     const stored = decodeSettings({ globalOrchestrator: { enabled: true } });
     expect(stored.globalOrchestrator).toEqual({

@@ -6,9 +6,19 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, processor: typeof AudioWorkletProcessor): void;
 
+export interface PcmCaptureOptions {
+  readonly meterOnly?: boolean;
+  /** Defaults suit dictation: 16 kHz in half-second chunks, at most five minutes. */
+  readonly targetRate?: number;
+  readonly chunkSamples?: number;
+  /** Zero captures without a limit. */
+  readonly maxSamples?: number;
+}
+
 class PcmCaptureProcessor extends AudioWorkletProcessor {
-  private readonly resampler = new PcmResampler(sampleRate);
-  private chunk = new Float32Array(8_000);
+  private readonly resampler: PcmResampler;
+  private readonly chunk: Float32Array;
+  private readonly maxSamples: number;
   private length = 0;
   private recording = false;
   private flushed = false;
@@ -18,9 +28,13 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private level = 0;
   private readonly meterOnly: boolean;
 
-  constructor(options?: { readonly processorOptions?: { readonly meterOnly?: boolean } }) {
+  constructor(options?: { readonly processorOptions?: PcmCaptureOptions }) {
     super();
-    this.meterOnly = options?.processorOptions?.meterOnly === true;
+    const capture = options?.processorOptions;
+    this.meterOnly = capture?.meterOnly === true;
+    this.resampler = new PcmResampler(sampleRate, capture?.targetRate);
+    this.chunk = new Float32Array(capture?.chunkSamples ?? 8_000);
+    this.maxSamples = capture?.maxSamples ?? 16_000 * 300;
     this.port.onmessage = ({ data }) => {
       if (data === "start") this.recording = true;
       if (data === "stop") {
@@ -42,7 +56,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
 
   private append(pcm: Float32Array) {
     for (const sample of pcm) {
-      if (this.samples === 16_000 * 300) {
+      if (this.maxSamples > 0 && this.samples === this.maxSamples) {
         this.recording = false;
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- AudioWorklet MessagePorts do not accept a target origin
         this.port.postMessage("limit");
