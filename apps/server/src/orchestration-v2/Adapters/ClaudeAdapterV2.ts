@@ -2916,6 +2916,7 @@ export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
+  readonly permissionMode: PermissionMode;
   readonly allowedTools?: ReadonlyArray<string>;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
@@ -2927,11 +2928,17 @@ export function claudeMcpQueryOverrides(input: {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  // Auto's review hands user MCP calls back to T3's callback, so pre-approve the user's servers in
+  // auto only. Ask and deny rules still outrank allowedTools; the approval modes keep asking.
+  // McpServerName already fits Claude's tool-name charset, so the name needs no normalising.
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
-    : [CLAUDE_T3_MCP_TOOL_WILDCARD];
-  // The user's servers are not pre-approved: full access already skips the
-  // prompt, so an allow rule would only bypass the modes that ask to approve.
+    : [
+        CLAUDE_T3_MCP_TOOL_WILDCARD,
+        ...(input.permissionMode === "auto"
+          ? tools.servers.map((server) => `mcp__${server.name}__*`)
+          : []),
+      ];
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
@@ -14196,6 +14203,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             mcpSession,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
+            permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
