@@ -86,6 +86,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  BriefcaseBusinessIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -125,6 +126,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
+import { ensureCoordinatorThread } from "../state/globalOrchestrator";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
@@ -832,6 +834,10 @@ function OpenCommandPaletteDialog(props: {
   const canTriage =
     useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
     supportsTriage(triageEnvironmentId);
+  const orchestratorEnvironmentId = currentProjectEnvironmentId ?? primaryEnvironmentId;
+  const orchestratorEnabled =
+    environments.find((environment) => environment.environmentId === orchestratorEnvironmentId)
+      ?.serverConfig?.settings.globalOrchestrator.enabled === true;
   const currentProject = resolveCommandPaletteProject(
     projectByKey,
     currentProjectEnvironmentId,
@@ -1855,6 +1861,25 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  if (orchestratorEnvironmentId !== null && orchestratorEnabled) {
+    actionItems.push({
+      kind: "action",
+      value: "action:global-orchestrator",
+      searchTerms: ["orchestrator", "briefing", "decisions", "waiting", "review"],
+      title: gt("Open coordinator"),
+      icon: <BriefcaseBusinessIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "orchestrator.toggle",
+      run: async () => {
+        const threadId = await ensureCoordinatorThread(orchestratorEnvironmentId);
+        if (threadId === null) return;
+        await navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: orchestratorEnvironmentId, threadId },
+        });
       },
     });
   }

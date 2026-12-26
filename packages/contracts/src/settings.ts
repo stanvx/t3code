@@ -27,6 +27,10 @@ import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
+import {
+  DEFAULT_GLOBAL_ORCHESTRATOR_CONFIG,
+  GlobalOrchestratorConfig,
+} from "./globalOrchestrator.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
@@ -1562,6 +1566,10 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Beta: one server-owned coordinator thread. Written by `globalOrchestrator.setConfig`, not settings patches. */
+  globalOrchestrator: GlobalOrchestratorConfig.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLOBAL_ORCHESTRATOR_CONFIG)),
+  ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

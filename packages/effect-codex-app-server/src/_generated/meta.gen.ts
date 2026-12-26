@@ -109,6 +109,10 @@ export const CLIENT_REQUEST_METHODS = {
   getAuthStatus: "getAuthStatus",
   fuzzyFileSearch: "fuzzyFileSearch",
   "thread/settings/update": "thread/settings/update",
+  "thread/realtime/start": "thread/realtime/start",
+  "thread/realtime/appendAudio": "thread/realtime/appendAudio",
+  "thread/realtime/appendSpeech": "thread/realtime/appendSpeech",
+  "thread/realtime/stop": "thread/realtime/stop",
 } as const;
 
 export const CLIENT_NOTIFICATION_METHODS = {
@@ -330,6 +334,10 @@ export interface ClientRequestParamsByMethod {
   readonly getAuthStatus: CodexSchema.GetAuthStatusParams;
   readonly fuzzyFileSearch: CodexSchema.FuzzyFileSearchParams;
   readonly "thread/settings/update": CodexSchema.ThreadSettingsUpdateParams;
+  readonly "thread/realtime/start": CodexSchema.ThreadRealtimeStartParams;
+  readonly "thread/realtime/appendAudio": CodexSchema.ThreadRealtimeAppendAudioParams;
+  readonly "thread/realtime/appendSpeech": CodexSchema.ThreadRealtimeAppendSpeechParams;
+  readonly "thread/realtime/stop": CodexSchema.ThreadRealtimeStopParams;
 }
 
 export interface ClientRequestResponsesByMethod {
@@ -441,6 +449,10 @@ export interface ClientRequestResponsesByMethod {
   readonly getAuthStatus: CodexSchema.GetAuthStatusResponse;
   readonly fuzzyFileSearch: CodexSchema.FuzzyFileSearchResponse;
   readonly "thread/settings/update": CodexSchema.ThreadSettingsUpdateResponse;
+  readonly "thread/realtime/start": CodexSchema.ThreadRealtimeStartResponse;
+  readonly "thread/realtime/appendAudio": CodexSchema.ThreadRealtimeAppendAudioResponse;
+  readonly "thread/realtime/appendSpeech": CodexSchema.ThreadRealtimeAppendSpeechResponse;
+  readonly "thread/realtime/stop": CodexSchema.ThreadRealtimeStopResponse;
 }
 
 export interface ClientNotificationParamsByMethod {
@@ -671,6 +683,10 @@ export const CLIENT_REQUEST_PARAMS = {
   getAuthStatus: CodexSchema.GetAuthStatusParams,
   fuzzyFileSearch: CodexSchema.FuzzyFileSearchParams,
   "thread/settings/update": CodexSchema.ThreadSettingsUpdateParams,
+  "thread/realtime/start": CodexSchema.ThreadRealtimeStartParams,
+  "thread/realtime/appendAudio": CodexSchema.ThreadRealtimeAppendAudioParams,
+  "thread/realtime/appendSpeech": CodexSchema.ThreadRealtimeAppendSpeechParams,
+  "thread/realtime/stop": CodexSchema.ThreadRealtimeStopParams,
 } as const;
 
 export const CLIENT_REQUEST_RESPONSES = {
@@ -784,6 +800,10 @@ export const CLIENT_REQUEST_RESPONSES = {
   getAuthStatus: CodexSchema.GetAuthStatusResponse,
   fuzzyFileSearch: CodexSchema.FuzzyFileSearchResponse,
   "thread/settings/update": CodexSchema.ThreadSettingsUpdateResponse,
+  "thread/realtime/start": CodexSchema.ThreadRealtimeStartResponse,
+  "thread/realtime/appendAudio": CodexSchema.ThreadRealtimeAppendAudioResponse,
+  "thread/realtime/appendSpeech": CodexSchema.ThreadRealtimeAppendSpeechResponse,
+  "thread/realtime/stop": CodexSchema.ThreadRealtimeStopResponse,
 } as const;
 
 export const CLIENT_NOTIFICATION_PARAMS = {

@@ -275,6 +275,10 @@
       "types": "./src/state/git.ts",
       "default": "./src/state/git.ts"
     },
+    "./state/globalOrchestrator": {
+      "types": "./src/state/globalOrchestrator.ts",
+      "default": "./src/state/globalOrchestrator.ts"
+    },
     "./state/command-output": {
       "types": "./src/state/commandOutput.ts",
       "default": "./src/state/commandOutput.ts"

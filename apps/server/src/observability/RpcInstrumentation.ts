@@ -117,6 +117,13 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workflowsGetDefinition]: "workflows",
   [WS_METHODS.workflowsSaveDefinition]: "workflows",
   [WS_METHODS.workflowsDeleteDefinition]: "workflows",
+  [WS_METHODS.globalOrchestratorSubscribe]: "globalOrchestrator",
+  [WS_METHODS.globalOrchestratorGetIdleItems]: "globalOrchestrator",
+  [WS_METHODS.globalOrchestratorEnsureThread]: "globalOrchestrator",
+  [WS_METHODS.globalOrchestratorRecreateThread]: "globalOrchestrator",
+  [WS_METHODS.globalOrchestratorSetConfig]: "globalOrchestrator",
+  [WS_METHODS.globalOrchestratorVoiceCall]: "globalOrchestrator",
+  [WS_METHODS.globalOrchestratorVoiceAudio]: "globalOrchestrator",
   [WS_METHODS.scheduledTasksSubscribe]: "scheduledTasks",
   [WS_METHODS.scheduledTasksUpsert]: "scheduledTasks",
   [WS_METHODS.scheduledTasksSetEnabled]: "scheduledTasks",
@@ -286,6 +293,8 @@ const RPC_METHODS_WITH_TRACING_DISABLED: ReadonlySet<string> = new Set([
   WS_METHODS.serverGetProcessDiagnostics,
   WS_METHODS.serverGetProcessResourceHistory,
   WS_METHODS.serverSignalProcess,
+  // Ten microphone chunks a second would each be a root trace.
+  WS_METHODS.globalOrchestratorVoiceAudio,
 ]);
 
 /** Add after RpcScopeAuthorization to wrap authorization and record rejected calls. */

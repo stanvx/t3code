@@ -30,12 +30,14 @@ import {
   type EnvironmentRpcFailure,
   type EnvironmentRpcStreamFailure,
   type EnvironmentRpcStreamValue,
+  type EnvironmentStreamCommandRpcTag,
   type EnvironmentSubscriptionRpcTag,
   type EnvironmentUnaryRpcTag,
   EnvironmentRpcUnavailableError,
   request,
   requestGuarded,
   RpcPermissionGuard,
+  runStreamGuarded,
   subscribe,
 } from "../rpc/client.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -1192,4 +1194,48 @@ export function createEnvironmentRpcCommand<
     requiredScopes: permissions.requiredScopes,
     permissionAtom: permissions.permissionAtom,
   };
+}
+
+/**
+ * A guarded stream command: authorized as `createEnvironmentRpcCommand` is, it hands each value
+ * to `onValue` and settles when the server ends the stream. Interrupting it ends the stream.
+ */
+export function createEnvironmentRpcStreamCommand<
+  R,
+  ER,
+  TTag extends EnvironmentStreamCommandRpcTag,
+>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: {
+    readonly label: string;
+    readonly tag: TTag;
+    readonly concurrency?: AtomCommandConcurrency<{
+      readonly environmentId: EnvironmentIdType;
+      readonly input: {
+        readonly payload: EnvironmentRpcInput<TTag>;
+        readonly onValue: (value: EnvironmentRpcStreamValue<TTag>) => void;
+      };
+    }>;
+  },
+) {
+  const permissions = createCommandPermissions(runtime, options.tag);
+  const command = createEnvironmentCommand(runtime, {
+    label: options.label,
+    ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
+    execute: (
+      input: {
+        readonly payload: EnvironmentRpcInput<TTag>;
+        readonly onValue: (value: EnvironmentRpcStreamValue<TTag>) => void;
+      },
+      registry,
+    ) =>
+      runStreamGuarded(options.tag, input.payload).pipe(
+        Stream.runForEach((value) => Effect.sync(() => input.onValue(value))),
+        Effect.provideService(RpcPermissionGuard, {
+          authorize: (id, method, payload) =>
+            createCommandPermissions(runtime, method).authorize(registry, id, payload),
+        }),
+      ),
+  });
+  return { ...command, permissionAtom: permissions.permissionAtom };
 }

@@ -446,6 +446,15 @@ import {
   WorkflowRunsSubscribeInput,
 } from "./workflow.ts";
 import {
+  CoordinatorVoiceAudioInput,
+  CoordinatorVoiceEvent,
+  GlobalOrchestratorConfig,
+  GlobalOrchestratorError,
+  GlobalOrchestratorSetConfigInput,
+  OverviewIdleItems,
+  OverviewSnapshot,
+} from "./globalOrchestrator.ts";
+import {
   ScheduledTaskDeleteInput,
   ScheduledTaskDeleteResult,
   ScheduledTaskError,
@@ -656,6 +665,14 @@ export const WS_METHODS = {
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
+
+  globalOrchestratorSubscribe: "globalOrchestrator.subscribe",
+  globalOrchestratorGetIdleItems: "globalOrchestrator.getIdleItems",
+  globalOrchestratorEnsureThread: "globalOrchestrator.ensureThread",
+  globalOrchestratorRecreateThread: "globalOrchestrator.recreateThread",
+  globalOrchestratorSetConfig: "globalOrchestrator.setConfig",
+  globalOrchestratorVoiceCall: "globalOrchestrator.voiceCall",
+  globalOrchestratorVoiceAudio: "globalOrchestrator.voiceAudio",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2419,6 +2436,61 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+// Each change pushes counts and the non-idle items; the first frame is the current one.
+const WsGlobalOrchestratorSubscribeRpc = Rpc.make(WS_METHODS.globalOrchestratorSubscribe, {
+  payload: Schema.Struct({}),
+  success: OverviewSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+// Idle threads stay off the stream; the drawer reads them when Idle is unfolded.
+const WsGlobalOrchestratorGetIdleItemsRpc = Rpc.make(WS_METHODS.globalOrchestratorGetIdleItems, {
+  payload: Schema.Struct({}),
+  success: OverviewIdleItems,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsGlobalOrchestratorEnsureThreadRpc = Rpc.make(WS_METHODS.globalOrchestratorEnsureThread, {
+  payload: Schema.Struct({}),
+  success: GlobalOrchestratorConfig,
+  error: Schema.Union([GlobalOrchestratorError, EnvironmentAuthorizationError]),
+});
+
+// Settles the current coordinator and starts one from the current config.
+const WsGlobalOrchestratorRecreateThreadRpc = Rpc.make(
+  WS_METHODS.globalOrchestratorRecreateThread,
+  {
+    payload: Schema.Struct({}),
+    success: GlobalOrchestratorConfig,
+    error: Schema.Union([GlobalOrchestratorError, EnvironmentAuthorizationError]),
+  },
+);
+
+// Unsubscribing ends the call. One call per server at a time.
+const WsGlobalOrchestratorVoiceCallRpc = Rpc.make(WS_METHODS.globalOrchestratorVoiceCall, {
+  payload: Schema.Struct({}),
+  success: CoordinatorVoiceEvent,
+  error: Schema.Union([GlobalOrchestratorError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+// Microphone audio for the live call, in short chunks.
+const WsGlobalOrchestratorVoiceAudioRpc = Rpc.make(WS_METHODS.globalOrchestratorVoiceAudio, {
+  payload: CoordinatorVoiceAudioInput,
+  error: Schema.Union([GlobalOrchestratorError, EnvironmentAuthorizationError]),
+});
+
+const WsGlobalOrchestratorSetConfigRpc = Rpc.make(WS_METHODS.globalOrchestratorSetConfig, {
+  payload: GlobalOrchestratorSetConfigInput,
+  success: GlobalOrchestratorConfig,
+  error: Schema.Union([
+    GlobalOrchestratorError,
+    ServerSettingsError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2606,6 +2678,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsGlobalOrchestratorSubscribeRpc,
+  WsGlobalOrchestratorGetIdleItemsRpc,
+  WsGlobalOrchestratorEnsureThreadRpc,
+  WsGlobalOrchestratorRecreateThreadRpc,
+  WsGlobalOrchestratorSetConfigRpc,
+  WsGlobalOrchestratorVoiceCallRpc,
+  WsGlobalOrchestratorVoiceAudioRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

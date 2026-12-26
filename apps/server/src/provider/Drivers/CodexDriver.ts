@@ -35,6 +35,7 @@ import {
   withCodexAppServerClient,
 } from "../CodexProvider.ts";
 import { resolveCodexLaunchArgs } from "../codexLaunchArgs.ts";
+import { openCodexRealtimeVoice } from "../CodexRealtimeVoice.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
@@ -432,6 +433,27 @@ export const CodexDriver: ProviderDriver<
         Effect.forkScoped,
       );
     }
+    const voiceError = (detail: string) => (cause: unknown) =>
+      new ProviderDriverError({ driver: DRIVER_KIND, instanceId, detail, cause });
+    const openRealtimeVoice: NonNullable<ProviderInstance["openRealtimeVoice"]> =
+      openCodexRealtimeVoice({
+        binaryPath: effectiveConfig.binaryPath,
+        homePath: effectiveConfig.homePath,
+        launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+        environment: processEnv,
+      }).pipe(
+        Effect.map((session) => ({
+          events: session.events,
+          appendAudio: (data: string) =>
+            session.appendAudio(data).pipe(Effect.mapError(voiceError("Codex dropped the audio."))),
+          speak: (text: string) =>
+            session
+              .speak(text)
+              .pipe(Effect.mapError(voiceError("Codex could not speak the reply."))),
+        })),
+        Effect.mapError(voiceError("Codex could not start live voice.")),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
     return {
       instanceId,
       driverKind: DRIVER_KIND,
@@ -442,6 +464,7 @@ export const CodexDriver: ProviderDriver<
       snapshot,
       snapshotForCwd,
       consumeResetCredit,
+      openRealtimeVoice,
       orchestrationAdapter,
       textGeneration,
     } satisfies ProviderInstance;

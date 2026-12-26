@@ -4,6 +4,12 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
+  OVERVIEW_BUCKETS,
+  OverviewBucket,
+  OverviewItem,
+  OverviewSnapshot,
+} from "./globalOrchestrator.ts";
+import {
   ContextTransferId,
   EnvironmentId,
   IsoDateTime,
@@ -442,6 +448,29 @@ export const OrchestratorMcpThreadListResult = Schema.Struct({
   total: NonNegativeInt,
 });
 export type OrchestratorMcpThreadListResult = typeof OrchestratorMcpThreadListResult.Type;
+
+export const OrchestratorMcpOverviewSnapshotInput = Schema.Struct({
+  buckets: Schema.optional(
+    Schema.Array(OverviewBucket)
+      .check(Schema.isMaxLength(OVERVIEW_BUCKETS.length))
+      .annotate({ description: "Buckets to list. Default: all but idle." }),
+  ),
+  projectId: Schema.optional(
+    ProjectId.annotate({ description: "Only this project's threads. Default: every project." }),
+  ),
+  includeIdle: Schema.optional(
+    Schema.Boolean.annotate({ description: "Also list idle threads. Default: false." }),
+  ),
+});
+export type OrchestratorMcpOverviewSnapshotInput = typeof OrchestratorMcpOverviewSnapshotInput.Type;
+
+/** Counts cover every thread; items only the filtered ones, each with the link to mention it by. */
+export const OrchestratorMcpOverviewSnapshotResult = Schema.Struct({
+  ...OverviewSnapshot.fields,
+  items: Schema.Array(Schema.Struct({ ...OverviewItem.fields, link: Schema.String })),
+});
+export type OrchestratorMcpOverviewSnapshotResult =
+  typeof OrchestratorMcpOverviewSnapshotResult.Type;
 
 export const OrchestratorMcpThreadReadInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,

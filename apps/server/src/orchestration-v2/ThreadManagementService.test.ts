@@ -315,6 +315,94 @@ it.effect.each([
   }).pipe(Effect.provide(layerTest));
 });
 
+it.effect.each([
+  {
+    label: "queues an agent's post to the busy coordinator",
+    coordinator: true,
+    want: "queue_after_active",
+  },
+  {
+    label: "steers an agent's post to any other busy thread",
+    coordinator: false,
+    want: "steer_active",
+  },
+])("sendToThread $label", ({ coordinator, want }) => {
+  const projectId = ProjectId.make("project:thread-management:coordinator");
+  const threadId = ThreadId.make("thread:thread-management:coordinator");
+  const modes: Array<string> = [];
+  const layerTest = ThreadManagementService.layerWithLegacyImporter.pipe(
+    Layer.provide(
+      Layer.succeed(ThreadWorktreeRestore, {
+        takeRecreated: () => Effect.undefined,
+        restore: () => Effect.void,
+      }),
+    ),
+    Layer.provide(
+      Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
+        ensureTranscript: () => Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 }),
+      }),
+    ),
+    Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+    Layer.provide(
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: {
+              id: threadId,
+              projectId,
+              deletedAt: null,
+              archivedAt: null,
+              worktreePath: null,
+              branch: null,
+              modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+            },
+            runs: [
+              {
+                id: RunId.make("run:thread-management:coordinator"),
+                status: "running",
+                activeAttemptId: "attempt:thread-management:coordinator",
+              },
+            ],
+            providerTurns: [
+              { runAttemptId: "attempt:thread-management:coordinator", status: "running" },
+            ],
+            messages: [],
+            turnItems: [],
+          } as unknown as OrchestrationV2ThreadProjection),
+        dispatch: (command) =>
+          Effect.sync(() => {
+            if (command.type === "message.dispatch") modes.push(command.dispatchMode.type);
+            return { sequence: 1, storedEvents: [] } as never;
+          }),
+      }),
+    ),
+    Layer.provide(
+      ServerSettings.layerTest(coordinator ? { globalOrchestrator: { threadId } } : {}),
+    ),
+    Layer.provideMerge(layerReceiptsTest),
+  );
+
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    // The mock records no message, so the send ends in the projection read after dispatch.
+    yield* Effect.flip(
+      threads.sendToThread({
+        projectId,
+        threadId,
+        commandId: CommandId.make("command:thread-management:coordinator"),
+        messageId: MessageId.make("message:thread-management:coordinator"),
+        senderThreadId: ThreadId.make("thread:thread-management:reporter"),
+        text: "PR 131 fails on the artifact storage quota.",
+        attachments: [],
+        mode: "auto",
+        createdBy: "agent",
+        creationSource: "mcp",
+      }),
+    );
+    expect(modes).toEqual([want]);
+  }).pipe(Effect.provide(layerTest));
+});
+
 it.effect("waitForThread follows a restart continuation instead of the cut run", () =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("project:thread-management:wait-restart");

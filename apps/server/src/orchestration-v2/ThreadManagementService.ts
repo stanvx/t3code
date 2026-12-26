@@ -920,10 +920,19 @@ const make = Effect.gen(function* () {
       });
     }
     const steerableRun = latestSteerableRun(target);
+    // An agent's post to the coordinator gets a turn of its own: steered into a turn about
+    // something else, it would go unanswered.
+    const toCoordinator =
+      input.mode === "auto" &&
+      input.createdBy === "agent" &&
+      input.senderThreadId !== input.threadId &&
+      (yield* serverSettings.getSettings.pipe(Effect.orDie)).globalOrchestrator.threadId ===
+        input.threadId;
     // A fresh send, or one that asks for a result, never joins a running turn.
     const mode =
-      (input.freshContext || input.outputSchema !== undefined) &&
-      (input.mode === "steer" || input.mode === "restart")
+      toCoordinator ||
+      ((input.freshContext || input.outputSchema !== undefined) &&
+        (input.mode === "steer" || input.mode === "restart"))
         ? "queue"
         : input.mode;
     const explicitSteer = mode === "steer" || mode === "restart";
